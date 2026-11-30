@@ -12,6 +12,11 @@ def test_defaults_have_no_location(monkeypatch, tmp_path):
     assert config.has_location() is False
 
 
+def test_comfyui_is_off_by_default(monkeypatch):
+    assert "comfy" not in config.DEFAULT["faces"]
+    assert "sky" in config.DEFAULT["faces"]
+
+
 def test_a_config_file_is_merged_over_the_defaults(monkeypatch, tmp_path):
     path = tmp_path / "config.json"
     path.write_text(json.dumps({"latitude": 51.5, "longitude": -0.12, "timezone": "Europe/London"}), encoding="utf-8")

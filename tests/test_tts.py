@@ -81,6 +81,8 @@ def test_style_settings_default_to_jarvis(monkeypatch):
     assert settings["pitch"] == 0
     assert settings["volume"] == 100
     assert settings["language"] == "809"
+    assert tts.DEFAULT_MODEL == "en_US-lessac-medium.onnx"
+    assert settings["length_scale"] == 0.92
 
 
 def test_style_settings_honor_overrides_and_reject_garbage(monkeypatch):

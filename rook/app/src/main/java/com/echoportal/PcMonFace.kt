@@ -29,14 +29,14 @@ class PcMonFace(ctx: Context) : Face(ctx) {
     override fun preview(): String {
         val s = stats ?: return "waiting for PC"
         val g = s.gpu
-        return if (g != null) fmt("CPU %.0f%%  ·  GPU %.0f%% %d°  ·  RAM %.0f%%", s.cpu.total, g.util3d, g.tempC ?: 0, s.mem.pct)
+        return if (g != null) fmt("CPU %.0f%%  ·  GPU %.0f%% %d°C  ·  RAM %.0f%%", s.cpu.total, g.util3d, g.tempC ?: 0, s.mem.pct)
         else fmt("CPU %.0f%%  ·  RAM %.0f%%", s.cpu.total, s.mem.pct)
     }
 
     override fun draw(c: Canvas, cx: Float, cy: Float, r: Float, f: Float, page: Int, ambient: Boolean) {
         pages[page.coerceIn(0, pages.size - 1)].draw(c, cx, cy, r, f, stats, history)
         if (stats != null && System.currentTimeMillis() - lastUpdate > 5000) {
-            Draw.label(c, "stale — no data for ${(System.currentTimeMillis() - lastUpdate) / 1000}s", cx, cy + 172f * f, 11f * f, Draw.hotColor)
+            Draw.label(c, "stale ${(System.currentTimeMillis() - lastUpdate) / 1000}s", cx, cy + 216f * f, 14f * f, Draw.hotColor)
         }
     }
 

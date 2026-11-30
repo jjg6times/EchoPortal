@@ -20,13 +20,13 @@ import robot
 @pytest.fixture(autouse=True)
 def no_confirm_audio(monkeypatch):
     """Keep confirmation tests offline; SAPI audio is exercised by the installed agent."""
-    monkeypatch.setattr(assistant, "_confirm_audio", lambda text: None)
+    monkeypatch.setattr(assistant, "_confirm_audio", lambda text, device="": None)
 
 
 def test_system_prompt_follows_the_voice_style(monkeypatch):
     monkeypatch.setattr(config, "VALUES", {"tts_style": "jarvis"})
     jarvis = assistant.system_prompt()
-    assert "understated" in jarvis
+    assert "glad to help" in jarvis
     assert "fictional character" in jarvis
 
     monkeypatch.setattr(config, "VALUES", {"tts_style": "natural"})
@@ -35,6 +35,8 @@ def test_system_prompt_follows_the_voice_style(monkeypatch):
     assert "Current local time:" in plain
     assert "unverified background" in assistant.SYSTEM_PROMPT
     assert "Never invent action names" in assistant.SYSTEM_PROMPT
+    assert "PC hardware temperatures in °C" in assistant.SYSTEM_PROMPT
+    assert "outdoor/weather temperatures in °F" in assistant.SYSTEM_PROMPT
 
 
 def test_clock_answer_matches_common_questions_without_calling_the_model():
@@ -81,6 +83,9 @@ def test_routing_hint_targets_clear_intents():
         "What is on my calendar today?": "calendar",
         "Search my notes for the Sabres jersey schedule.": "search_notes",
         "When is the Sabres season opener?": "sabres_schedule",
+        "When are the Sabers playing next?": "sabres_schedule",
+        "Tell me anything Sabers.": "sabres_schedule",
+        "What jersey are the Sabers wearing on March 25?": "sabres_schedule",
         "Search the web for the official Sabres announcement.": "web_search",
         "Fetch https://example.com and summarise it.": "web_fetch",
         "How much VRAM does my graphics card have?": "pc_stats",
@@ -88,6 +93,9 @@ def test_routing_hint_targets_clear_intents():
         "Pause the study timer.": "timer",
         "List my open windows.": "window_list",
         "Run the command dir in a terminal.": "run_command",
+        "Skip.": "media_control",
+        "Skip this song.": "media_control",
+        "Next song.": "media_control",
     }
     for question, expected in cases.items():
         hint = assistant.routing_hint(question, available)
@@ -160,6 +168,27 @@ def test_remember_is_called_when_the_model_skips_it_twice(monkeypatch):
     assert saved == ["my parking spot is B2"]
 
 
+def test_media_confirm_card_when_model_skips_skip_twice(monkeypatch):
+    answers = [
+        {"text": "I cannot do that.", "calls": []},
+        {"text": "I cannot do that.", "calls": []},
+        {"text": "Ready.", "calls": []},
+    ]
+    ran = []
+
+    async def fake_model(self, messages, *args, **kwargs):
+        return answers.pop(0) if answers else {"text": "", "calls": []}
+
+    monkeypatch.setattr(assistant.AssistantEngine, "_call_model", fake_model)
+    engine = assistant.AssistantEngine({"media_control": lambda action: ran.append(action) or {"ok": True}})
+
+    result = asyncio.run(engine.ask("Skip this song."))
+
+    assert result["op"] == "confirm"
+    assert result["trace"] == ["media_control"]
+    assert ran == []  # the synthetic fallback must not execute without a confirm token
+
+
 def test_vram_answer_uses_tool_value(monkeypatch):
     async def fake_model(self, messages, *args, **kwargs):
         return {"text": "I don't have that information.",
@@ -183,6 +212,15 @@ def test_read_only_fallback_arguments():
     assert assistant.synthetic_args("remember", "Remember that my seat is 4A.") == {
         "text": "my seat is 4A"}
     assert assistant.synthetic_args("timer", "Cancel the timer.") is None
+
+
+def test_media_fallback_infers_action_without_executing():
+    assert assistant.synthetic_args("media_control", "Skip this song.") == {"action": "next"}
+    assert assistant.synthetic_args("media_control", "Skip.") == {"action": "next"}
+    assert assistant.synthetic_args("media_control", "Play the fireplace clip.") == {
+        "action": "play_pause"}
+    assert assistant.synthetic_args("media_control", "Pause the video.") == {"action": "pause"}
+    assert "media_control" in assistant.CONFIRM_FALLBACK_TOOLS
 
 
 def test_safe_filename_stays_inside_the_drafts_folder():
@@ -604,8 +642,8 @@ def test_per_device_voice_style_changes_the_wording_prompt(monkeypatch):
     natural = assistant.system_prompt("spot-1")
     jarvis = assistant.system_prompt("other")
     assert natural.startswith(assistant.SYSTEM_PROMPT)
-    assert "understated" not in natural
-    assert "understated" in jarvis
+    assert "glad to help" not in natural
+    assert "glad to help" in jarvis
 
 
 def test_device_preferences_win_over_the_global_picker(monkeypatch):
@@ -632,6 +670,15 @@ def test_device_preferences_win_over_the_global_picker(monkeypatch):
     assert assistant.set_device_preferences("spot-1", {"model_choice": "../bad"})["ok"] is False
 
 
+def test_skip_selects_media_control_tool():
+    available = set(assistant.TOOL_BY_NAME)
+    names = assistant.relevant_tool_names("skip this song", [], available)
+    assert "media_control" in names
+    assert assistant.required_tool(assistant.routing_hint("Skip", available)) == "media_control"
+    description = assistant.TOOL_BY_NAME["media_control"]["description"].lower()
+    assert "skip" in description and "next" in description
+
+
 def test_tool_subset_keeps_used_and_plugin_tools(monkeypatch):
     monkeypatch.setattr(config, "VALUES", {**config.VALUES, "assistant_tool_subset_size": 2})
     available = {"search_notes", "timer", "pc_stats", "custom_tool"}
@@ -654,6 +701,27 @@ def test_validate_call_coerces_arguments_and_rejects_unknown_keys():
     bad, error = assistant._validate_call(
         {"name": "type_text", "args": {"text": "hi", "bogus": 1}}, {"type_text": fn})
     assert bad is None and "bogus" in error
+
+
+def test_validate_call_unwraps_model_call_envelopes():
+    fn = lambda action: None  # noqa: E731 - signature fixture
+    for wrapped in (
+        {"tool": "media_control", "function": {"name": "media_control", "arguments": {"action": "next"}}},
+        {"arguments": {"action": "next"}},
+        {"name": "media_control", "action": "next"},
+    ):
+        clean, error = assistant._validate_call(
+            {"name": "media_control", "args": wrapped}, {"media_control": fn})
+        assert error is None, (wrapped, error)
+        assert clean["args"] == {"action": "next"}
+
+
+def test_local_calls_unwrap_media_envelopes():
+    calls = assistant.AssistantEngine._parse_local_calls([{
+        "function": {"name": "media_control", "arguments": {
+            "tool": "media_control", "function": {"arguments": {"action": "next"}}}}
+    }])
+    assert calls == [{"name": "media_control", "args": {"action": "next"}}]
 
 
 def test_dry_run_previews_state_changing_tools(monkeypatch):
@@ -757,6 +825,20 @@ def test_pause_markers_and_sentence_splitting(monkeypatch):
     assert sentences == ["Hello there.", "Next one!"]
     more, _ = assistant.complete_sentences("Hello there. Next one! And more.", offset)
     assert more == ["And more."]
+
+
+def test_complete_chunks_speaks_long_clauses_before_the_sentence_ends():
+    text = "Certainly, the calendar has two events, and the first is at 3 PM."
+    phrases, offset = assistant.complete_chunks(text[:39], 0)
+    assert phrases == ["Certainly, the calendar has two events,"]
+
+    phrases, _ = assistant.complete_chunks(text, offset)
+    assert phrases == ["and the first is at 3 PM."]
+
+
+def test_complete_chunks_keeps_abbreviations_together():
+    phrases, _ = assistant.complete_chunks("Dr. Smith, the visitor, is here.", 0)
+    assert phrases == ["Dr. Smith, the visitor, is here."]
 
 
 def test_gemini_ids_never_come_from_the_local_vision_model(monkeypatch):
@@ -901,6 +983,39 @@ def test_stream_emits_an_unpunctuated_final_clause(monkeypatch):
     assert result["text"] == "Hello there. and one last thing"
     assert [op for op, _ in seen].count("speak") == 2
     assert seen[-1][1]["text"] == "and one last thing"
+
+
+def test_stream_hides_pause_markers_while_text_writes(monkeypatch):
+    class Response:
+        def __init__(self, lines):
+            self.lines = [line.encode("utf-8") for line in lines]
+
+        def __iter__(self):
+            return iter(self.lines)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    lines = [json.dumps({"message": {"content": piece}})
+             for piece in ("Wait [pause] then ", "go.")]
+    monkeypatch.setattr(assistant, "STREAM_INTERVAL", 0)
+    monkeypatch.setattr(assistant.urllib.request, "urlopen",
+                        lambda req, timeout: Response(lines))
+    seen = []
+    monkeypatch.setattr(assistant.AssistantEngine, "_emit_sync",
+                        lambda self, emit, op, **data: seen.append((op, data)))
+
+    engine = assistant.AssistantEngine({})
+    engine._post_stream("http://ollama/api/chat", {}, {}, 1.0,
+                        token="token", emit=lambda event: None, device="spot-1")
+
+    streams = [data["text"] for op, data in seen if op == "stream"]
+    assert streams == ["Wait then", "Wait then go."]
+    assert any(op == "pause" for op, _ in seen)
+    assert any(op == "speak" for op, _ in seen)
 
 
 def test_image_tool_result_is_attached_to_the_tool_message(monkeypatch):

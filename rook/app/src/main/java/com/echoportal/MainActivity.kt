@@ -43,6 +43,15 @@ class MainActivity : Activity(), ShellView.Host {
     private var multicastLock: WifiManager.MulticastLock? = null
     private var discovering = false
     private val ui = Handler(Looper.getMainLooper())
+    // A wake can arrive while any face is showing; only start Voice if the app is still in the
+    // foreground and awake when the delayed handoff runs.
+    private val wakeStart = Runnable {
+        if (resumed && !shell.sleeping && shell.currentFace.id == "voice") {
+            voiceFace.startFromWakeWord()
+        }
+    }
+    // Give the speaker and any VOIP echo a moment to die down before the wake mic resumes.
+    private val speechResume = Runnable { wakeWord.resumeAfterSpeech() }
     // mDNS can fail silently on some Wi-Fi stacks; do not leave the UI stuck "looking".
     private val discoveryTimeout = Runnable {
         if (discovering) {
@@ -64,6 +73,11 @@ class MainActivity : Activity(), ShellView.Host {
         assistantFace.token = settings.apiToken
         assistantFace.deviceId = settings.deviceId
         assistantFace.deviceName = settings.deviceName
+        assistantFace.onSpeaking = { speaking ->
+            ui.removeCallbacks(speechResume)
+            if (speaking) wakeWord.suspendForSpeech()
+            else ui.postDelayed(speechResume, 900)
+        }
         val videoClock = VideoClockFace(this).also { this.videoClock = it }
         videoClock.clip = settings.videoClip
         videoClock.token = settings.apiToken
@@ -74,7 +88,6 @@ class MainActivity : Activity(), ShellView.Host {
             PcMonFace(this),
             voiceFace,
             assistantFace,
-            ComfyFace(this),
             TimerFace(this),
             CalendarFace(this),
             WeatherArtFace(this),
@@ -118,7 +131,8 @@ class MainActivity : Activity(), ShellView.Host {
         faces.forEach { f -> f.send = { obj -> hub.send(obj) } }
         voiceFace.sendBytes = { b -> hub.sendBytes(b) }
         voiceFace.sendJson = { o -> hub.send(o) }
-        wakeWord = WakeWord(this, onWake = { onWakeWord() }, onError = { msg -> onWakeWordError(msg) })
+        wakeWord = WakeWord(this, onWake = { onWakeWord() }, onError = { msg -> onWakeWordError(msg) },
+            mediaActive = { audio.isMusicActive })
         voiceFace.onMicBusy = { busy ->
             if (busy) wakeWord.suspendForVoice() else wakeWord.resumeAfterVoice()
         }
@@ -172,6 +186,8 @@ class MainActivity : Activity(), ShellView.Host {
         // Release the mic/video before closing the hub: a recording Voice face would otherwise
         // keep AudioRecord alive and send its stop op to a later connection.
         shell.pauseCurrentFace()
+        ui.removeCallbacks(wakeStart)
+        ui.removeCallbacks(speechResume)
         wakeWord.pause()
         stopDiscovery()
         hub.close()
@@ -191,6 +207,8 @@ class MainActivity : Activity(), ShellView.Host {
     }
 
     override fun onDestroy() {
+        ui.removeCallbacks(wakeStart)
+        ui.removeCallbacks(speechResume)
         wakeWord.release()
         stopDiscovery()
         multicastLock?.release()
@@ -236,7 +254,6 @@ class MainActivity : Activity(), ShellView.Host {
             "PC hub token…",
             "Video clip…",
             "Wake word (Jarvis): ${if (settings.wakeWord) "on" else "off"}",
-            "Wake word key…",
             "Device name…")
         AlertDialog.Builder(this).setTitle("EchoPortal").setItems(items) { _, which ->
             when (which) {
@@ -254,35 +271,35 @@ class MainActivity : Activity(), ShellView.Host {
                     settings.alwaysOn = !settings.alwaysOn
                     shell.invalidate()
                     Toast.makeText(this,
-                        if (settings.alwaysOn) "Always on while the PC is connected" else "Sleep schedule and auto-dim restored",
+                        if (settings.alwaysOn) "Auto-dim paused outside sleep hours" else "Auto-dim restored (20:00-07:00 still sleeps)",
                         Toast.LENGTH_SHORT).show()
                 }
                 11 -> apiTokenDialog()
                 12 -> videoClipDialog()
                 13 -> {
-                    if (settings.wakeWord) {
-                        settings.wakeWord = false
-                        applyWakeWord()
-                        Toast.makeText(this, "Wake word off", Toast.LENGTH_SHORT).show()
-                    } else if (settings.picovoiceKey.isBlank()) {
-                        wakeWordKeyDialog()
-                    } else {
-                        settings.wakeWord = true
-                        enableWakeWord()
-                    }
+                    settings.wakeWord = !settings.wakeWord
+                    if (settings.wakeWord) enableWakeWord() else applyWakeWord()
+                    Toast.makeText(this,
+                        if (settings.wakeWord) "Wake word on - say \"Jarvis\"" else "Wake word off",
+                        Toast.LENGTH_SHORT).show()
                 }
-                14 -> wakeWordKeyDialog()
-                15 -> deviceNameDialog()
+                14 -> deviceNameDialog()
             }
         }.show()
     }
 
-    /** Start/stop Porcupine from the saved settings and reflect it on the Voice face. */
+    /** Start/stop the offline openWakeWord engine from the saved setting. */
     private fun applyWakeWord(force: Boolean = false) {
+        if (shell.sleeping) {
+            // Menu/permission callbacks can fire during the sleep window; do not undo the pause.
+            wakeWord.pause()
+            voiceFace.wakeWordOn = false
+            voiceFace.invalidate()
+            return
+        }
         val granted = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED
-        val on = settings.wakeWord && settings.picovoiceKey.isNotBlank() && granted
-        wakeWord.apply(settings.picovoiceKey, on, force)
+        wakeWord.apply("", settings.wakeWord && granted, force)
         voiceFace.wakeWordOn = wakeWord.isEnabled
         voiceFace.invalidate()
     }
@@ -298,7 +315,7 @@ class MainActivity : Activity(), ShellView.Host {
         }
         applyWakeWord(force = true)
         Toast.makeText(this,
-            if (wakeWord.isEnabled) "Listening for \"Jarvis\"" else "Wake word unavailable - check the key",
+            if (wakeWord.isEnabled) "Listening for \"Jarvis\"" else "Wake word unavailable",
             Toast.LENGTH_LONG).show()
     }
 
@@ -306,47 +323,23 @@ class MainActivity : Activity(), ShellView.Host {
     private fun onWakeWord() {
         if (!resumed) return
         val now = System.currentTimeMillis()
-        if (now - lastWake < 1500) return          // Porcupine can fire twice on one phrase
+        if (now - lastWake < 1500) return          // one phrase can score twice on nearby frames
         lastWake = now
         if (shell.sleeping) shell.wakeTemporarily() else shell.wake()
         assistantFace.bargeIn()               // a wake word spoken over a reply also interrupts it
         voiceFace.setAssistantMode(true)      // "Jarvis" means an assistant turn, not dictation
         shell.switchTo("voice", 0)
         chime()
-        // Porcupine has already released the mic; the delay covers slower devices and the
-        // AudioRecord setup that follows.
-        ui.postDelayed({ voiceFace.startFromWakeWord() }, 200)
+        // The wake listener releases the mic when Voice opens AudioRecord; the delay covers
+        // slower devices and the AudioRecord setup that follows.
+        ui.removeCallbacks(wakeStart)
+        ui.postDelayed(wakeStart, 200)
     }
 
     private fun onWakeWordError(msg: String) {
         voiceFace.wakeWordOn = false
         voiceFace.invalidate()
         Toast.makeText(this, "Wake word unavailable: ${msg.take(120)}", Toast.LENGTH_LONG).show()
-    }
-
-    /** Picovoice AccessKey (free) — stored on the device, used only to run the built-in keyword. */
-    private fun wakeWordKeyDialog() {
-        val input = EditText(this).apply {
-            setText(settings.picovoiceKey)
-            setSingleLine()
-            hint = "Picovoice AccessKey"
-        }
-        AlertDialog.Builder(this).setTitle("Picovoice AccessKey")
-            .setMessage("Create a free key at console.picovoice.ai. It is stored on this device and runs \"Jarvis\" offline.")
-            .setView(input)
-            .setPositiveButton("Save") { _, _ ->
-                settings.picovoiceKey = input.text.toString().trim()
-                settings.wakeWord = settings.picovoiceKey.isNotEmpty()
-                if (settings.wakeWord) enableWakeWord()
-                else { applyWakeWord(); Toast.makeText(this, "Wake word off", Toast.LENGTH_SHORT).show() }
-            }
-            .setNeutralButton("Clear") { _, _ ->
-                settings.picovoiceKey = ""
-                settings.wakeWord = false
-                applyWakeWord()
-                Toast.makeText(this, "Wake word off", Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton("Cancel", null).show()
     }
 
     /** Shared token for the PC hub/API; must match `api_token` in the PC's config.json. */

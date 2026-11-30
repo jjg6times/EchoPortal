@@ -169,7 +169,9 @@ def lookup(query: str = "", path: str | os.PathLike | None = None,
         return {"ok": False, "error": "Sabres schedule is empty"}
 
     raw = str(query or "")
-    lower = raw.casefold()
+    # "Sabers" is a common spelling of the team name; treat it identically everywhere.
+    lower = (raw.casefold().replace("buffalo sabers", "buffalo sabres")
+             .replace("sabers", "sabres").replace("saber", "sabre"))
     today = now or dt.datetime.now(ET).date()
 
     special = ""

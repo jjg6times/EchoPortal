@@ -22,9 +22,8 @@ ComfyUI render progress, local voice dictation, timers and alarms with a wake-up
 agenda, and generated weather art. It also takes webhook banners and alert rules from the PC.
 
 The source is local-first: no Amazon software is left on the device, and the Spot talks to your PC
-over your LAN. The deployed build in this folder does use two optional cloud paths: Gemini
-transcription sends recorded audio to Google, and Picovoice Porcupine validates its AccessKey online
-the first time the wake word starts.
+over your LAN. The deployed build in this folder uses one optional cloud path: Gemini transcription
+sends recorded audio to Google. The "Jarvis" wake word runs fully offline on the Spot.
 
 | | | |
 | :--: | :--: | :--: |
@@ -78,8 +77,8 @@ Building from source instead: [CONTRIBUTING.md](CONTRIBUTING.md).
 - Windows 10 or 11 for the agent. It reads Windows performance counters and types into Windows
   windows, so macOS and Linux are not supported today.
 - Optional: a Gemini API key for the voice face (source builds can instead use local Whisper with an
-  NVIDIA GPU; this packaged build cannot), a Picovoice AccessKey for the on-device wake word, and a
-  local ComfyUI install for the ComfyUI and Sky faces. Every other face works without them.
+  NVIDIA GPU; this packaged build cannot) and a local ComfyUI install for the ComfyUI and Sky faces.
+  The on-device wake word is included and needs no key. Every other face works without them.
 
 ## How it fits together
 
@@ -116,11 +115,12 @@ when `config.json` is absent, and the agent regenerates one at startup if the fi
 closed if the config cannot be written). The same token is required on the WebSocket hub, the HTTP
 API and `/media/` (`X-EchoPortal-Token: <token>`, `Authorization: Bearer <token>`, or `?token=`).
 Enter it on the Spot under long-press → **PC hub token…**. Gemini voice sends audio to Google;
-Porcupine validates its key online on first use. Run it only on a network you trust. See
+the "Jarvis" wake word runs fully offline on the Spot. Run it only on a network you trust. See
 [SECURITY.md](SECURITY.md).
 
 ## License and affiliation
 
 MIT, see [LICENSE](LICENSE). Not affiliated with, endorsed by, or connected to Amazon. "Echo" and
 "Echo Spot" are trademarks of Amazon Technologies, Inc., used here only to identify the hardware
-this project runs on. Flashing your device is at your own risk.
+this project runs on. The bundled openWakeWord models are CC BY-NC-SA 4.0 (personal, non-commercial
+use); ONNX Runtime is MIT. Flashing your device is at your own risk.

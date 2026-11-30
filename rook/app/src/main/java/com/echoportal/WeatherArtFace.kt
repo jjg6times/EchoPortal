@@ -30,6 +30,7 @@ class WeatherArtFace(ctx: Context) : Face(ctx) {
     private var prevImage: Bitmap? = null          // cross-fade source
     private var fadeStart = 0L
     private val fadeMs = 6000L
+    // The agent requests Open-Meteo in Fahrenheit; these are outdoor °F values.
     private var temp: Double? = null
     private var hi: Double? = null
     private var lo: Double? = null
@@ -63,7 +64,7 @@ class WeatherArtFace(ctx: Context) : Face(ctx) {
 
     override fun bgLevel(page: Int): Int = 0
 
-    override fun preview(): String = if (image == null) "no picture yet" else fmt("%s  %s", temp?.let { fmt("%.0f°", it) } ?: "", condition)
+    override fun preview(): String = if (image == null) "no picture yet" else fmt("%s  %s", temp?.let { fmt("%.0f°F", it) } ?: "", condition)
 
     /** Tap: another picture of the same weather from the library (instant, no GPU). */
     override fun onTap(x: Float, y: Float, cx: Float, cy: Float, r: Float, page: Int): Boolean {
@@ -89,10 +90,13 @@ class WeatherArtFace(ctx: Context) : Face(ctx) {
             Draw.header(c, cx, cy, f, "Sky", error ?: "painting today's weather…", color)
         }
         if (bmp != null) label(c, LocalDateTime.now().format(timeFmt), cx, cy - r * 0.72f, 16f * f, Color.WHITE)
-        if (temp != null) label(c, fmt("%.0f°", temp), cx, cy + r * 0.62f, 60f * f, Color.WHITE, bold = true)
-        label(c, condition.replaceFirstChar { it.uppercase() }, cx, cy + r * 0.72f + 6f * f, 16f * f, Color.WHITE)
-        if (hi != null && lo != null) label(c, fmt("H %.0f°   L %.0f°", hi, lo), cx, cy + r * 0.82f + 4f * f, 12f * f, Color.argb(220, 255, 255, 255))
         if (requestedAt > 0) label(c, "painting a new one…", cx, cy - r * 0.58f, 11f * f, color)
+        // Match the video clock: big centred reading, with its captions directly underneath.
+        Draw.text.setShadowLayer(8f * f, 0f, 2f * f, Color.BLACK)
+        if (temp != null) label(c, fmt("%.0f°F", temp), cx, cy + 8f * f, 120f * f, Color.WHITE, bold = true)
+        label(c, condition.replaceFirstChar { it.uppercase() }, cx, cy + 50f * f, 24f * f, Color.parseColor("#E0E0E0"))
+        if (hi != null && lo != null) label(c, fmt("H %.0f°F   L %.0f°F", hi, lo), cx, cy + 78f * f, 18f * f, Color.argb(220, 255, 255, 255))
+        Draw.text.clearShadowLayer()
     }
 
     private fun drawPicture(c: Canvas, bmp: Bitmap, cx: Float, cy: Float, r: Float, alpha: Int) {

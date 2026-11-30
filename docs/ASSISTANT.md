@@ -32,7 +32,7 @@ Spot: "Jarvis" wake word (or Voice face target = Jarvis)
 
 ## Talking to it
 
-- Say **"Jarvis"** (Porcupine wake word) then your request. The shell opens the Voice face with
+- Say **"Jarvis"** (offline openWakeWord) then your request. The shell opens the Voice face with
   Jarvis selected; stop speaking and the transcript goes to the assistant.
 - Or open the Voice face and tap the target pill until it reads **→ Jarvis**. The target resets
   after one turn.
@@ -46,7 +46,8 @@ Spot: "Jarvis" wake word (or Voice face target = Jarvis)
   deletion, calendar/task writes, robot movement) show a **Yes / No / Always** confirmation. Nothing
   runs until you approve it. **Always** persists an exact tool+argument signature in
   `assistant_auto_allow`, so only that specific action stops prompting. Confirmations expire after
-  `assistant_confirm_timeout` seconds.
+  `assistant_confirm_timeout` seconds. If the local model twice ignores a clear media command such
+  as "skip", Jarvis still offers the right confirmation card - it never executes without approval.
 
 From a script or terminal (token required if set):
 
@@ -70,12 +71,12 @@ defaults on first run; an existing config is not overwritten.
 | `assistant_local_model` | `qwen3:14b` | Active local model; `qwen2.5:7b-instruct` is also installed and listed in the picker. |
 | `assistant_keep_alive` | `10m` | Ollama keep-alive between turns; invalid values fall back to `10m`. |
 | `assistant_speak` | `true` | Also write WAVs and play them on the Spot. |
-| `assistant_stream_tts` | `true` | Speak each completed sentence while the rest of the answer streams. |
+| `assistant_stream_tts` | `true` | Speak each completed phrase or sentence while the rest of the answer streams. |
 | `assistant_pause_marker` | `[pause]` | Spoken pause; stripped from visible text and speech. |
 | `tts_backend` | `auto` | `auto` (Piper if installed, else SAPI), `piper`, or `sapi`. |
-| `tts_piper_model` | `en_GB-alan-medium.onnx` | Bundled offline British male voice (with matching `.onnx.json`). |
-| `tts_piper_length_scale` | `0.95` | Pace: below 1 faster, above 1 slower. |
-| `tts_style` | `jarvis` | `jarvis` (measured phrasing, en-GB male SAPI preference) or `natural`. |
+| `tts_piper_model` | `en_US-lessac-medium.onnx` | Bundled offline friendly US male voice (with matching `.onnx.json`). |
+| `tts_piper_length_scale` | `0.92` | Pace: below 1 faster, above 1 slower. |
+| `tts_style` | `jarvis` | `jarvis` (bright, warm phrasing, en-GB male SAPI preference) or `natural`. |
 | `tts_voice` | `""` | Exact SAPI voice name; blank picks the best installed match for the style. |
 | `tts_rate`, `tts_pitch`, `tts_volume` | `null` | SAPI overrides (`-10..10`, `-8..8`, `0..100`); `null` uses the style preset (0, 0, 100). |
 | `assistant_confirm_timeout` | `120` | Seconds before an unanswered approval is discarded. |
@@ -117,7 +118,7 @@ A per-device entry overrides the global picker and TTS keys for that Spot only:
     "name": "Kitchen Spot",
     "model_choice": "local:qwen3:14b",
     "tts_style": "natural",
-    "tts_length_scale": 0.95,
+    "tts_length_scale": 0.92,
     "tts_voice": "",
     "tts_rate": 0,
     "tts_pitch": 0,
@@ -183,11 +184,11 @@ refusal rather than a confirmation card.
 | `save_draft` | Writes a Markdown file to `assistant_drafts/`. | no |
 | `task_add`, `task_list` | Append/read the local `assistant_tasks.md`. | `task_add`: **yes** |
 | `timer`, `calendar` | Existing timer store and read-only ICS feeds (local files need no network). | no |
-| `sabres_schedule` | Local Buffalo Sabres 2026-27 lookup: date, time, venue, opponent, TV and jersey. | no |
+| `sabres_schedule` | Local Buffalo Sabres 2026-27 lookup: date, time, venue, opponent, TV and jersey. "Sabers" is treated as the same team. | no |
 | `calendar_add` | PUT one VEVENT to the configured CalDAV collection. | **yes** |
 | `pc_stats` | CPU/RAM/GPU/disk sample; takes one on demand if the Spot sampler is idle. | no |
 | `window_list`, `window_focus`, `window_close` | Windows window control. | focus/close: **yes** |
-| `media_control` | Play/pause, next, previous, volume up/down, mute. | **yes** |
+| `media_control` | Play/pause, next, previous, volume up/down, mute. "Skip", "skip this song" and "next song" advance the current player (including a YouTube Music Mix) with the Windows next-track key. | **yes** |
 | `ha_state`, `ha_call` | Home Assistant states and allowlisted services. | `ha_call`: **yes** |
 | `notify` | Shows a banner on the Spot. | no |
 | `type_text` | Pastes into the focused window. | **yes** |
@@ -213,6 +214,7 @@ The Buffalo Sabres 2026-27 schedule is stored in the knowledge folder as
 `calendars/Buffalo-Sabres-2026-27.ics` (full season archive). `tools/build_sabres_schedule.py`
 regenerates all three from the NHL API plus the team's published jersey schedule. Jarvis answers
 schedule and jersey questions with the `sabres_schedule` tool, so no web lookup is required. The
+common spelling "sabers" is treated as Buffalo Sabres in routing and in the lookup itself. The
 local NHL calendar feed is enriched with the jersey name in each Sabres event title and is the feed
 the `calendar` tool reads; the standalone Sabres ICS is an archive, not a second active feed.
 Sabres-only replies use the tool's authoritative one-line summary so the date/time, teams, venue,
@@ -352,12 +354,17 @@ same brain through `/v1/chat/completions`. See the README in that folder.
   on the fact and add up to ±2.0 to its recall rank, so useful facts surface first. The
   `/api/assistant/facts` and `/api/assistant/feedback` routes are also available to scripts.
 - **Proactive briefings:** set `briefing_enabled: true` and optionally change
-  `briefing_morning_time` / `briefing_evening_time` (local `HH:MM`). A banner and, with
-  `briefing_speak`, a spoken summary of calendar events and live home state are pushed to all clients.
-  Disabled by default; `/api/status` reports the next scheduled time under `briefing`.
+  `briefing_morning_time` / `briefing_evening_time` (local `HH:MM`). A banner is pushed to all
+  clients. Speech is a separate opt-in: `briefing_speak: true` *and* `assistant_speak: true` are
+  both required before a spoken summary is pushed. Both default off/false for proactive speech;
+  `/api/status` reports the next scheduled time under `briefing`.
 - **Spot barge-in:** the Kotlin source now exposes `AssistantFace.resetAudio()` and a
   `VoiceFace.onVoiceDetected` rising-edge hook, wired in `MainActivity` so speaking during a reply
   stops and flushes queued sentence audio. Source only — no APK is built or installed here.
+- **Background audio gate:** `SoundGate.kt` watches for a continuous music/TV bed and raises both the
+  wake threshold and the recorder's VAD floor while it is present. A wake/tap that hears only music
+  is cancelled after 6 s; a clear voice over the bed still opens and holds the turn. Android media
+  playback also tightens the wake gate. This is entirely on-device and needs no key or network.
 
 ### Open WebUI
 
@@ -381,8 +388,9 @@ text still appears.
 
 ### Streaming speech
 
-With `assistant_speak` and `assistant_stream_tts` both true (the defaults), every completed sentence
-emits a `speak` event; the agent synthesises that sentence at once and broadcasts an `audio` event
+With `assistant_speak` and `assistant_stream_tts` both true (the defaults), every completed sentence,
+and any longer phrase ending in a comma, semicolon or colon, emits a `speak` event; the agent
+synthesises that piece at once and broadcasts an `audio` event
 with `segment: true`. The finished reply includes `audio_segments` and `streamed_audio: true`, so the
 Spot plays clips as they arrive instead of waiting for the whole answer. With streaming off, one WAV
 is rendered at the end. Per-device TTS settings apply to every clip. `assistant_pause_marker`
@@ -392,15 +400,16 @@ UI. The request's `device` id flows through to TTS, so a Spot's overrides change
 ### The voice
 
 The default backend is **Piper**, a small standalone neural TTS runtime bundled in `piper/` beside
-the agent. It uses `en_GB-alan-medium`, a clear British male voice that runs entirely offline — no
-API key, no internet at reply time, no admin rights. Windows SAPI remains as a fallback. Several
-other voices are bundled (`en_US-lessac-medium`, `en_GB-northern_english_male-medium`). This is an
-original voice and manner, not a copy of any actor's voice.
+the agent. It uses `en_US-lessac-medium`, a brighter, friendlier male voice that runs entirely
+offline — no API key, no internet at reply time, no admin rights. Windows SAPI remains as a
+fallback. Other bundled voices are `en_GB-alan-medium` and
+`en_GB-northern_english_male-medium`. This is an original voice and manner, not a copy of any
+actor's voice.
 
 ```json
 "tts_backend": "auto",
-"tts_piper_model": "en_GB-alan-medium.onnx",
-"tts_piper_length_scale": 0.95,
+"tts_piper_model": "en_US-lessac-medium.onnx",
+"tts_piper_length_scale": 0.92,
 "tts_style": "jarvis"
 ```
 
@@ -410,8 +419,8 @@ original voice and manner, not a copy of any actor's voice.
   `.onnx.json` file beside it. Unsafe names are ignored.
 - **`tts_piper_length_scale`** — speech pace: `1.0` natural, above 1 slower, below 1 faster. Leave it
   near 1 — large values sound dragged out.
-- **`tts_style`** — `jarvis` (default) adds calm, understated phrasing to the system prompt and
-  prefers en-GB male SAPI voices; `natural` uses the plain prompt. It does not change the Piper voice.
+- **`tts_style`** — `jarvis` (default) adds bright, warm phrasing to the system prompt and prefers
+  en-GB male SAPI voices; `natural` uses the plain prompt. It does not change the Piper voice.
 
 SAPI-only overrides, used when Piper is unavailable:
 
@@ -509,7 +518,7 @@ New channel `assistant`; every payload is `{"ch": "assistant", "data": {...}}`. 
 | `prompt`, `thinking`, `tool` | PC → Spot | `text`, `token`. |
 | `stream` | PC → Spot | Partial answer `text`, `token` (throttled to ~10/s). |
 | `speak` | PC → Spot | One completed sentence `text`, `token`; triggers streaming TTS. |
-| `audio` | PC → Spot | Media-relative `audio`, `token`, `device`; `segment: true` for sentence clips. |
+| `audio` | PC → Spot | Media-relative `audio`, `token`, `device`; `segment: true` for streamed speech clips. |
 | `pause` | PC → Spot | Count of `[pause]` markers seen; marker is not shown. |
 | `fallback`, `verified`, `tool_error` | PC → Spot | `token`, `device` (`fallback` also `text: "local"`; `tool_error` carries `text`). |
 | `confirm` | PC → Spot | `token`, `tool`, `text`, `expires_s`, optional spoken `audio`. |

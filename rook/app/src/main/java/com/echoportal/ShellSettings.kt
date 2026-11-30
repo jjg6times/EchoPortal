@@ -75,12 +75,9 @@ class ShellSettings(private val p: SharedPreferences) {
     var alwaysOn: Boolean        // keep the panel lit and un-dimmed while the PC agent is connected
         get() = p.getBoolean("always_on", true)
         set(v) = p.edit().putBoolean("always_on", v).apply()
-    var wakeWord: Boolean        // listen for "Jarvis" on the device (needs a Picovoice AccessKey)
+    var wakeWord: Boolean        // listen for "Jarvis" on-device with offline OpenWakeWord models
         get() = p.getBoolean("wake_word", false)
         set(v) = p.edit().putBoolean("wake_word", v).apply()
-    var picovoiceKey: String
-        get() = p.getString("picovoice_key", "") ?: ""
-        set(v) = p.edit().putString("picovoice_key", v).apply()
     var sleepStart: Int          // legacy hour picker, kept for old preferences
         get() = p.getInt("sleep_start", 20)
         set(v) = p.edit().putInt("sleep_start", v).apply()
@@ -88,26 +85,35 @@ class ShellSettings(private val p: SharedPreferences) {
         get() = p.getInt("sleep_end", 7)
         set(v) = p.edit().putInt("sleep_end", v).apply()
 
-    // Minute-of-day windows. Off hours apply only when the PC is not keeping the Spot awake.
+    // Minute-of-day windows. The installer still writes the legacy hour-only keys, so a missing
+    // minute preference inherits 20:00-07:00 instead of silently falling back to a different
+    // schedule. This was the reason the visible 20:00-07:00 setting had no effect.
+    private val legacySleepStart get() = p.getInt("sleep_start", 20).coerceIn(0, 23) * 60
+    private val legacySleepEnd get() = p.getInt("sleep_end", 7).coerceIn(0, 23) * 60
+    private fun minuteOrLegacy(key: String, legacy: Int): Int =
+        (if (p.contains(key)) p.getInt(key, legacy) else legacy).coerceIn(0, 1439)
+
     var sleepWeekdayStart: Int
-        get() = p.getInt("sleep_weekday_start", 22 * 60 + 30)
+        get() = minuteOrLegacy("sleep_weekday_start", legacySleepStart)
         set(v) = p.edit().putInt("sleep_weekday_start", v).apply()
     var sleepWeekdayEnd: Int
-        get() = p.getInt("sleep_weekday_end", 7 * 60 + 30)
+        get() = minuteOrLegacy("sleep_weekday_end", legacySleepEnd)
         set(v) = p.edit().putInt("sleep_weekday_end", v).apply()
     var sleepWeekendStart: Int
-        get() = p.getInt("sleep_weekend_start", 23 * 60 + 30)
+        get() = minuteOrLegacy("sleep_weekend_start", legacySleepStart)
         set(v) = p.edit().putInt("sleep_weekend_start", v).apply()
     var sleepWeekendEnd: Int
-        get() = p.getInt("sleep_weekend_end", 9 * 60)
+        get() = minuteOrLegacy("sleep_weekend_end", legacySleepEnd)
         set(v) = p.edit().putInt("sleep_weekend_end", v).apply()
 
-    // Weekday morning override: fully on even if the PC is offline or the screen would idle-dim.
+    // Optional weekday morning override. It starts and ends at the sleep end time by default, so
+    // it is disabled unless a preference explicitly asks for it. Older installs that set
+    // 07:30-09:15 keep that behaviour.
     var awakeWeekdayStart: Int
-        get() = p.getInt("awake_weekday_start", 7 * 60 + 30)
+        get() = minuteOrLegacy("awake_weekday_start", legacySleepEnd)
         set(v) = p.edit().putInt("awake_weekday_start", v).apply()
     var awakeWeekdayEnd: Int
-        get() = p.getInt("awake_weekday_end", 9 * 60 + 15)
+        get() = minuteOrLegacy("awake_weekday_end", legacySleepEnd)
         set(v) = p.edit().putInt("awake_weekday_end", v).apply()
     var bgMode: String           // Background.BLACK / COLOR / SKY / IMAGE
         get() = p.getString("bg_mode", "black") ?: "black"

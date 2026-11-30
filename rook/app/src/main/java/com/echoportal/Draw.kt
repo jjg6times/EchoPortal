@@ -48,8 +48,8 @@ object Draw {
 
     /** Page header: title at the top of the circle, optional subtitle under it. */
     fun header(c: Canvas, cx: Float, cy: Float, f: Float, title: String, sub: String?, color: Int) {
-        label(c, title, cx, cy - 158f * f, 22f * f, color, bold = true)
-        if (sub != null) label(c, sub, cx, cy - 138f * f, 12f * f, mutedColor)
+        label(c, title, cx, cy - 158f * f, 30f * f, color, bold = true)
+        if (sub != null) label(c, sub, cx, cy - 134f * f, 16f * f, mutedColor)
     }
 
     fun ringArc(c: Canvas, cx: Float, cy: Float, radius: Float, width: Float, pct: Double, color: Int, alarmAbove90: Boolean = true) {

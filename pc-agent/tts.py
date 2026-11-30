@@ -26,7 +26,7 @@ import config
 _FOLDER = None
 _WARNED = set()
 MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*\.onnx$")
-DEFAULT_MODEL = "en_GB-alan-medium.onnx"
+DEFAULT_MODEL = "en_US-lessac-medium.onnx"
 
 # Language is the hex LCID: 409 = en-US, 809 = en-GB. Gender comes from the voice token.
 STYLES = {
@@ -109,12 +109,13 @@ def style_settings(device: str = "") -> dict:
 
 
 def _length_scale(prefs: dict | None = None) -> float:
+    default = config.DEFAULT.get("tts_piper_length_scale", 1.0)
     value = (prefs or {}).get("tts_length_scale",
-                              config.get("tts_piper_length_scale", 1.0))
+                              config.get("tts_piper_length_scale", default))
     try:
         return max(0.5, min(2.0, float(value)))
     except (TypeError, ValueError):
-        return 1.0
+        return float(default)
 
 
 def _piper_folder() -> str | None:

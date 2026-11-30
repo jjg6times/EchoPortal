@@ -89,7 +89,8 @@ DEFAULT = {
     "briefing_morning_time": "07:00",
     "briefing_evening_time": "21:00",
     "briefing_face": "assistant",
-    "briefing_speak": True,
+    # Speaking a briefing is a separate opt-in; enabling the schedule alone stays silent.
+    "briefing_speak": False,
     "briefing_chime": True,
     "briefing_ttl": 12000,
     # Alerts: see alerts.py for the rule shape. Empty means no banners.
@@ -103,8 +104,8 @@ DEFAULT = {
     # copy of this name (long-press -> "Video clip...") so it can be changed without a rebuild.
     "media_clip": "fireplace.mp4",
     # Optional server-side workers. Remove a face from this list to stop its polling entirely.
-    # "markets" and "claude" are deliberately absent: their faces are not registered by default.
-    "faces": ["clock", "videoclock", "pcmon", "voice", "assistant", "comfy", "timer", "calendar", "sky"],
+    # "comfy", "markets" and "claude" are deliberately absent: ComfyUI is disabled in this build.
+    "faces": ["clock", "videoclock", "pcmon", "voice", "assistant", "timer", "calendar", "sky"],
     # Jarvis assistant. hybrid tries Gemini first and falls back to a local Ollama-compatible model.
     "assistant_backend": "hybrid",
     "assistant_model_choice": "hybrid",
@@ -113,14 +114,15 @@ DEFAULT = {
     "assistant_local_model": "qwen3:14b",
     "assistant_keep_alive": "10m",  # keep the local model loaded between turns
     "assistant_speak": True,
-    # Speak each completed sentence while the model is still writing the rest.
+    # Speak a completed phrase or sentence while the model is still writing the rest.
     "assistant_stream_tts": True,
     "assistant_pause_marker": "[pause]",  # optional spoken pause; stripped from visible text
-    # Spoken voice. "auto" uses the bundled Piper neural voice (British male) when present and
-    # falls back to Windows SAPI. "jarvis" adds measured phrasing; "natural" keeps the base prompt.
+    # Spoken voice. "auto" uses the bundled Piper neural voice (friendly US male) when present
+    # and falls back to Windows SAPI. "jarvis" adds bright, warm phrasing; "natural" keeps
+    # the base prompt.
     "tts_backend": "auto",   # "auto", "piper" or "sapi"
-    "tts_piper_model": "en_GB-alan-medium.onnx",
-    "tts_piper_length_scale": 0.95,  # >1 slower, <1 faster
+    "tts_piper_model": "en_US-lessac-medium.onnx",
+    "tts_piper_length_scale": 0.92,  # >1 slower, <1 faster
     "tts_style": "jarvis",
     "tts_voice": "",       # exact SAPI voice name; blank picks the best voice for the style
     "tts_rate": None,      # optional override, -10..10 (negative is slower)

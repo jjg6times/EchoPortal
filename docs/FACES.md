@@ -18,18 +18,19 @@ areas eat the edges.
 
 ## Sleep schedule
 
-When the PC is not keeping the Spot awake: **weekdays off 10:30 pm–7:30 am**, **weekends off
-11:30 pm–9:00 am**. With **Always on while PC is on** enabled, a connected PC overrides the off
-schedule. Weekdays **7:30–9:15 am** are a hard awake window — the Spot comes up fully bright even
-if the PC is offline or the screen would otherwise idle-dim. Once that window is past (**9:15 am**
-weekdays, **9:00 am** weekends), an offline PC puts the Spot straight to sleep; a touch wake or a
-wake-up-light ramp still holds it awake temporarily. An explicit **Sleep now** always wins.
+The off window is **8:00 pm–7:00 am every day**, regardless of whether the PC is connected.
+Touching the screen wakes it for 10 minutes; an alarm's wake-up-light ramp or **stay awake** from
+the quick sheet holds it until morning. An explicit **Sleep now** always wins until touched.
+Outside that window, **Always on while PC is on** keeps the panel at normal brightness and suspends
+the 10-minute auto-dim. Turning that setting off lets auto-dim run even while the PC is connected.
+The legacy weekday-morning override is still honoured if it was saved on an older install, but it is
+off by default so it cannot punch a hole in the 20:00–07:00 schedule.
 
 ## The faces
 
 **Clock.** Five styles (EchoPortal, Classic, Bold, Pixel, Neon), remembered per device. Local weather
-with a temperature arc and rain ticks around the rim, sunrise and sunset, CPU and GPU
-complications on every style, and the next calendar event below them.
+in °F with a temperature arc and rain ticks around the rim, sunrise and sunset, CPU and GPU
+complications in °C on every style, and the next calendar event below them.
 
 **Video Clock.** The same time and date over a muted loop streamed from the PC's media server
 (`media/fireplace.mp4` by default). The clip is pulled back slightly (0.92×) so the fire fills a
@@ -48,9 +49,8 @@ drawn as Task-Manager-style history graphs.
 with a toggle to target a specific window. With Gemini, the clip leaves the LAN for Google's API;
 with local Whisper, nothing does.
 
-**ComfyUI.** Node progress on the inner ring and whole-job progress on the outer one, the current
-node, elapsed and ETA, queue depth and jobs today. Page two shows the finished image, or loops a
-generated video, muted, with an unmute button.
+**ComfyUI** is disabled in this build: the face is not in the ring and the PC worker is off.
+The code remains for an opt-in setup; Sky uses the bundled weather-art library instead.
 
 **Timers.** The nearest countdown or wake alarm on a progress ring, with the rest of the list on
 page two. The PC owns the clock, so timers keep running while the Spot sleeps or drops off Wi-Fi.

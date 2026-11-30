@@ -91,7 +91,7 @@ class BriefingScheduler:
         self.evening = parse_time(config.get("briefing_evening_time", ""), (21, 0))
         self.face = str(config.get("briefing_face", "assistant") or "assistant")
         self.chime = bool(config.get("briefing_chime", True))
-        self.speak_enabled = bool(config.get("briefing_speak", True))
+        self.speak_enabled = bool(config.get("briefing_speak", False))
         self.ttl = config.as_int("briefing_ttl", 12000, minimum=1000, maximum=60000)
         self._wake = asyncio.Event()
         self.last: dict[str, float] = {}

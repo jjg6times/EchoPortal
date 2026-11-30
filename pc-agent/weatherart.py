@@ -6,6 +6,7 @@ is sent to the Spot - no GPU work. A tap on the face re-paints that key (replaci
 missing key is rendered on demand.
 
 Broadcast: {"ch":"weatherart","data":{"image": b64 jpeg|None, "key", "prompt", "temp", "condition", "hi", "lo", "generated", "error"}}
+(temperature values are outdoor/weather temps in °F)
 """
 import asyncio
 import base64
@@ -29,6 +30,18 @@ PROMPT_NODE = "57:27"      # CLIPTextEncode (positive) in the saved workflow
 OUT_SIZE = 480
 VARIANTS = 4               # library pictures per key: <key>.jpg, <key>-v1.jpg, ... (build_weather_library.py)
 ROTATE_S = 600             # show another variant of the current weather this often
+
+
+def forecast_params() -> dict:
+    """Open-Meteo request for the Sky face. Outdoor temperatures are always Fahrenheit."""
+    return {
+        "latitude": LAT, "longitude": LON, "timezone": TZ,
+        "current": "temperature_2m,weather_code",
+        "daily": "weather_code,temperature_2m_max,temperature_2m_min",
+        "forecast_days": 1,
+        "temperature_unit": "fahrenheit",
+    }
+
 
 # ---- the 10 x 5 key space --------------------------------------------------------------------------
 CONDITION_GROUPS = [
@@ -166,10 +179,8 @@ class WeatherArt:
             await self.broadcast(self.snapshot(with_image=self.image_b64 is not None))
             return
         async with aiohttp.ClientSession() as s:
-            async with s.get("https://api.open-meteo.com/v1/forecast", params={
-                "latitude": LAT, "longitude": LON, "timezone": TZ,
-                "current": "temperature_2m,weather_code", "daily": "weather_code,temperature_2m_max,temperature_2m_min", "forecast_days": 1,
-            }, timeout=aiohttp.ClientTimeout(total=15)) as r:
+            async with s.get("https://api.open-meteo.com/v1/forecast", params=forecast_params(),
+                             timeout=aiohttp.ClientTimeout(total=15)) as r:
                 w = await r.json()
         cur = w["current"]; daily = w["daily"]
         code, temp = int(cur["weather_code"]), float(cur["temperature_2m"])

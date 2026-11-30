@@ -28,8 +28,8 @@ never starts the LAN ports with it:
   recorded audio to Google; without a Gemini key this package has no working transcription.
 - **The voice face types into your focused window.** A transcript from the Spot is injected as
   keystrokes on the PC. Anyone who can authenticate to the agent can drive that.
-- **Wake word validation uses the network once.** Picovoice Porcupine listens on the Spot, but the
-  AccessKey is validated online the first time it starts; after that the engine runs offline.
+- **Wake word is fully offline.** openWakeWord listens on the Spot with bundled ONNX models. There
+  is no key, account, or network validation; wake audio does not leave the device.
 - **Claude Code hooks are optional and local.** They send one UDP datagram per event to
   `127.0.0.1:8767`, carrying tool names and prompt text. Do not enable them on a shared machine if
   your prompts are sensitive.

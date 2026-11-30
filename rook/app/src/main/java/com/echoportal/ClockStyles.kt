@@ -16,7 +16,7 @@ import kotlin.math.sin
 /** Everything a clock style may show. */
 data class ClockData(
     val now: LocalDateTime,
-    val tempC: Double?, val condition: String?, val weatherCode: Int?, val night: Boolean,
+    val tempF: Double?, val condition: String?, val weatherCode: Int?, val night: Boolean,
     val hi: Double?, val lo: Double?,
     val cpuPct: Double?, val gpuUtil: Double?, val gpuTemp: Int?,
     val btcPrice: Double?, val btcChange: Double?, val btcCurrency: String,
@@ -108,7 +108,7 @@ object Dial {
     fun dayName(d: LocalDateTime): String = d.format(dateFmt).uppercase(Locale.US)
     fun monName(d: LocalDateTime): String = d.format(monFmt).uppercase(Locale.US)
 
-    fun temp(d: ClockData) = d.tempC?.let { fmt("%.0f°", it) } ?: "--"
+    fun temp(d: ClockData) = d.tempF?.let { fmt("%.0f°F", it) } ?: "--"
     fun btcShort(d: ClockData): String = d.btcPrice?.let { if (it >= 1000) fmt("%.0fK", it / 1000) else fmt("%.0f", it) } ?: "--"
 
     /** Small weather glyph (reuses the Clock face's icon drawing through a callback-free simple set). */
@@ -151,7 +151,7 @@ class ClassicStyle : ClockStyle {
         Dial.weatherGlyph(c, cx - rr, cy - 18f * f, 18f * f, d.weatherCode, d.night, Draw.mutedColor)
         Dial.comp(c, cx - rr, cy, rad, f, null, Dial.temp(d), Draw.mutedColor, big = 24f)
         Dial.comp(c, cx + rr, cy, rad, f, Dial.monName(d.now), d.now.dayOfMonth.toString(), Draw.mutedColor, big = 26f)
-        Dial.comp(c, cx, cy + rr, rad, f, "GPU " + (d.gpuUtil?.let { fmt("%.0f%%", it) } ?: ""), d.gpuTemp?.let { "$it°" } ?: "--", Draw.gpuColor, gaugePct = d.gpuUtil, big = 24f, small = 11f)
+        Dial.comp(c, cx, cy + rr, rad, f, "GPU " + (d.gpuUtil?.let { fmt("%.0f%%", it) } ?: ""), d.gpuTemp?.let { "$it°C" } ?: "--", Draw.gpuColor, gaugePct = d.gpuUtil, big = 24f, small = 11f)
         Dial.comp(c, cx, cy - rr, rad, f, "CPU", d.cpuPct?.let { fmt("%.0f%%", it) } ?: "--", Draw.cpuColor, gaugePct = d.cpuPct, big = 24f, small = 11f)
         Dial.hands(c, cx, cy, r, f, d.now, Draw.textColor, Draw.textColor, Draw.mutedColor)
     }
@@ -168,7 +168,7 @@ class BoldStyle : ClockStyle {
         Dial.comp(c, cx - r * 0.42f, cy, rad, f, null, Dial.dayName(d.now), Draw.textColor, big = 18f)
         Dial.comp(c, cx + r * 0.42f, cy, rad, f, Dial.monName(d.now), d.now.dayOfMonth.toString(), Draw.textColor, big = 22f)
         Dial.comp(c, cx - r * 0.30f, cy + r * 0.38f, 32f * f, f, "CPU", d.cpuPct?.let { fmt("%.0f%%", it) } ?: "--", Draw.cpuColor, gaugePct = d.cpuPct, big = 16f, small = 9f)
-        Dial.comp(c, cx + r * 0.30f, cy + r * 0.38f, 32f * f, f, "GPU", d.gpuTemp?.let { "$it°" } ?: "--", Draw.gpuColor, gaugePct = d.gpuUtil, big = 16f, small = 9f)
+        Dial.comp(c, cx + r * 0.30f, cy + r * 0.38f, 32f * f, f, "GPU", d.gpuTemp?.let { "$it°C" } ?: "--", Draw.gpuColor, gaugePct = d.gpuUtil, big = 16f, small = 9f)
         label(c, Dial.temp(d) + "  ·  " + (d.condition ?: ""), cx, cy + r * 0.60f, 11f * f, Draw.mutedColor)
         Dial.hands(c, cx, cy, r, f, d.now, Draw.textColor, Draw.textColor, null, hourW = 16f, minuteW = 11f, hourLen = 0.42f, minuteLen = 0.66f)
     }
@@ -190,7 +190,7 @@ class PixelStyle : ClockStyle {
         Dial.weatherGlyph(c, Dial.px(cx, r * 0.5f, 300.0), Dial.py(cy, r * 0.5f, 300.0) - 12f * f, 14f * f, d.weatherCode, d.night, accent)
         label(c, Dial.temp(d), Dial.px(cx, r * 0.5f, 300.0), Dial.py(cy, r * 0.5f, 300.0) + 18f * f, 14f * f, accent, bold = true)
         Dial.comp(c, Dial.px(cx, r * 0.5f, 240.0), Dial.py(cy, r * 0.5f, 240.0), rad, f, "BTC", Dial.btcShort(d), accent, big = 16f)
-        Dial.comp(c, cx, cy + r * 0.5f, rad, f, "GPU", d.gpuTemp?.let { "$it°" } ?: "--", accent, gaugePct = d.gpuUtil, big = 16f)
+        Dial.comp(c, cx, cy + r * 0.5f, rad, f, "GPU", d.gpuTemp?.let { "$it°C" } ?: "--", accent, gaugePct = d.gpuUtil, big = 16f)
         Dial.comp(c, Dial.px(cx, r * 0.5f, 120.0), Dial.py(cy, r * 0.5f, 120.0), rad, f, "CPU", d.cpuPct?.let { fmt("%.0f%%", it) } ?: "--", accent, gaugePct = d.cpuPct, big = 16f)
         Dial.comp(c, cx, cy - r * 0.5f, rad, f, Dial.monName(d.now), d.now.dayOfMonth.toString(), accent, big = 20f)
         label(c, d.now.format(DateTimeFormatter.ofPattern("h:mm", Locale.US)), Dial.px(cx, r * 0.5f, 60.0), Dial.py(cy, r * 0.5f, 60.0) + 5f * f, 15f * f, accent, bold = true)
@@ -231,7 +231,7 @@ class NeonStyle : ClockStyle {
         label(c, Dial.btcShort(d), cx + 48f * f, cy + 78f * f, 15f * f, Color.WHITE, bold = true)
         label(c, d.btcChange?.let { fmt("%+.1f%%", it) } ?: "BTC", cx + 48f * f, cy + 72f * f + rad + 13f * f, 10f * f, Draw.mutedColor)
         Dial.comp(c, cx - 128f * f, cy + 72f * f, 26f * f, f, "CPU", d.cpuPct?.let { fmt("%.0f%%", it) } ?: "--", cyan, gaugePct = d.cpuPct, big = 13f, small = 8f)
-        Dial.comp(c, cx + 128f * f, cy + 72f * f, 26f * f, f, "GPU", d.gpuTemp?.let { "$it°" } ?: "--", Draw.gpuColor, gaugePct = d.gpuUtil, big = 13f, small = 8f)
+        Dial.comp(c, cx + 128f * f, cy + 72f * f, 26f * f, f, "GPU", d.gpuTemp?.let { "$it°C" } ?: "--", Draw.gpuColor, gaugePct = d.gpuUtil, big = 13f, small = 8f)
         label(c, "day", cx, cy - r * 0.84f + 5f * f, 9f * f, cyan)
     }
 }

@@ -404,6 +404,12 @@ HA = None
 DEVICES: dict = {}
 # Sentence-level TTS clips collected while a turn streams, keyed by device (token fallback).
 STREAM_AUDIO: dict[str, list[str]] = {}
+
+
+def _clear_stream_audio(*keys: str) -> None:
+    """Drop queued clips for a turn. Every cancel/error/start path must call this."""
+    for key in dict.fromkeys(k for k in keys if k):
+        STREAM_AUDIO.pop(key, None)
 # AssistantEngine keeps turn-scoped state on the instance (pending confirmations, undo stack,
 # trace). Serialize turns so two Spots cannot overwrite each other's state mid-tool-call.
 _ASSISTANT_LOCK = None
@@ -674,7 +680,7 @@ async def _assistant_emit(event: dict):
     if op == "stream_reset":
         # A provider failed after streaming partial speech. Drop its clips before the fallback
         # starts so the Spot never plays a partial answer followed by the full one.
-        STREAM_AUDIO.pop(device or token, None)
+        _clear_stream_audio(device, token)
         await _broadcast("assistant", event)
         return
     if op == "speak" and config.get("assistant_speak", True) and config.get("assistant_stream_tts", True):
@@ -697,10 +703,13 @@ async def _finish_assistant(result: dict, ws=None) -> dict:
     token = str(result.get("token") or "")
     key = str(result.get("device") or token)
     segments = STREAM_AUDIO.pop(key, []) if key else []
-    if segments:
+    if result.get("op") != "reply":
+        # A cancelled or failed turn must never inherit clips from an earlier stream.
+        _clear_stream_audio(token, str(result.get("device") or ""))
+    elif segments:
         result = {**result, "audio": segments[0], "audio_segments": segments,
                   "streamed_audio": True}
-    elif result.get("op") == "reply" and config.get("assistant_speak", True):
+    elif config.get("assistant_speak", True):
         try:
             audio = await asyncio.to_thread(tts.speak, result.get("text", ""),
                                             str(result.get("device") or ""))
@@ -729,11 +738,12 @@ async def _assistant_ask(text: str, ws=None, device: str = ""):
         return
     async with _assistant_lock():
         key = _track_device(device, ws) or "assistant"
-        STREAM_AUDIO.pop(key, None)
+        _clear_stream_audio(key, device)
         try:
             result = await ASSISTANT.ask(text, emit=_assistant_emit, device=key)
             await _finish_assistant(result, ws)
         except Exception as e:  # noqa: BLE001
+            _clear_stream_audio(key, device)
             print("assistant error:", repr(e))
             await _assistant_send(ws, {"op": "error", "text": str(e)[:200], "device": key})
             await _broadcast("assistant", {"op": "error", "text": str(e)[:200], "device": key})
@@ -745,11 +755,13 @@ async def _assistant_confirm(token: str, yes: bool, ws=None, always: bool = Fals
         return
     async with _assistant_lock():
         key = _track_device(device, ws)
+        _clear_stream_audio(key, token, device)
         try:
             result = await ASSISTANT.confirm(token, yes, emit=_assistant_emit,
                                             always=always, device=key)
             await _finish_assistant(result, ws)
         except Exception as e:  # noqa: BLE001
+            _clear_stream_audio(key, token, device)
             print("assistant confirm error:", repr(e))
             await _assistant_send(ws, {"op": "error", "text": str(e)[:200], "device": key})
             await _broadcast("assistant", {"op": "error", "text": str(e)[:200], "device": key})
@@ -759,7 +771,9 @@ async def _assistant_cancel(token: str = "", ws=None, device: str = ""):
     if ASSISTANT is None:
         return
     key = _track_device(device, ws)
+    _clear_stream_audio(key, token, device)
     ASSISTANT.cancel(token)
+    await _broadcast("assistant", {"op": "stream_reset", "token": token, "device": key})
     await _assistant_send(ws, {"op": "cancelled", "token": token, "device": key})
 
 
@@ -773,7 +787,7 @@ async def _assistant_from_voice(text: str, device: str = ""):
         return None
     async with _assistant_lock():
         key = str(device or "voice")[:64]
-        STREAM_AUDIO.pop(key, None)
+        _clear_stream_audio(key, device)
         result = await ASSISTANT.ask(text, emit=_assistant_emit, device=key)
         await _finish_assistant(result)
         return {"text": result.get("text", "")}
@@ -1292,7 +1306,10 @@ async def http_assistant_cancel(request):
     if not isinstance(data, dict):
         data = {}
     token = str(data.get("token") or "")
+    device = str(data.get("device") or "")[:64]
+    _clear_stream_audio(token, device)
     ASSISTANT.cancel(token)
+    await _broadcast("assistant", {"op": "stream_reset", "token": token, "device": device})
     return web.json_response({"ok": True, "token": token})
 
 
@@ -1489,6 +1506,10 @@ def _briefing_context() -> dict:
 
 async def _briefing_speak(text: str) -> None:
     """Render the briefing with Piper and push it as a spoken reply to every client."""
+    # A briefing is proactive. Never speak it when spoken replies are disabled, and require the
+    # explicit briefing_speak opt-in even when briefings themselves are enabled.
+    if not config.get("assistant_speak", True) or not config.get("briefing_speak", False):
+        return
     audio = await asyncio.to_thread(tts.speak, text)
     if isinstance(audio, dict):
         audio = audio.get("audio") or audio.get("path") or ""

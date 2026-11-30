@@ -37,7 +37,15 @@ def test_compose_includes_calendar_and_home_context():
     assert "sensor.noise" not in text
 
 
-def test_fire_pushes_banner_and_spoken_audio():
+def test_briefing_speech_is_opt_in_by_default():
+    assert config.DEFAULT["briefing_enabled"] is False
+    assert config.DEFAULT["briefing_speak"] is False
+    scheduler = briefing.BriefingScheduler(lambda *a, **kw: None)
+    assert scheduler.speak_enabled is False
+    assert scheduler.snapshot()["speak"] is False
+
+
+def test_fire_pushes_banner_without_speech_by_default():
     seen = []
     scheduler = briefing.BriefingScheduler(
         lambda *a, **kw: seen.append(("notify", a, kw)),
@@ -47,8 +55,21 @@ def test_fire_pushes_banner_and_spoken_audio():
     text = asyncio.run(scheduler.fire("evening"))
     assert "Good evening" in text
     assert seen[0][0] == "notify" and seen[0][2]["face"] == scheduler.face
-    assert seen[1] == ("audio", text)
+    assert [item[0] for item in seen] == ["notify"]
     assert "evening" in scheduler.last and scheduler.last["evening"] > 0
+
+
+def test_fire_speaks_only_when_explicitly_enabled(monkeypatch):
+    monkeypatch.setitem(config.VALUES, "briefing_speak", True)
+    seen = []
+    scheduler = briefing.BriefingScheduler(
+        lambda *a, **kw: seen.append(("notify", a, kw)),
+        lambda text: _speak(seen, text),
+        lambda: {"calendar": {}},
+    )
+    text = asyncio.run(scheduler.fire("evening"))
+    assert [item[0] for item in seen] == ["notify", "audio"]
+    assert seen[1] == ("audio", text)
 
 
 async def _speak(seen, text):

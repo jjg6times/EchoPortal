@@ -13,6 +13,8 @@ android {
         targetSdk = 30
         versionCode = 1
         versionName = "0.1"
+        // First-gen Spot is armeabi-v7a; keep the debug APK small and avoid unused ORT ABIs.
+        ndk { abiFilters += "armeabi-v7a" }
     }
     buildTypes {
         release { isMinifyEnabled = false }
@@ -21,6 +23,6 @@ android {
 
 dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    // On-device "Jarvis" wake word; the built-in keyword needs a free Picovoice AccessKey.
-    implementation("ai.picovoice:porcupine-android:4.0.2")
+    // Offline "Jarvis" wake word: openWakeWord ONNX models run on the Spot; no key or account.
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.18.0")
 }

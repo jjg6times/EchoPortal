@@ -100,6 +100,7 @@ class ClockFace(ctx: Context, private val lat: Double, private val lon: Double, 
             cpuPct, gpuUtil, gpuTemp, btcPrice, btcChange, btcCurrency, jobsToday)
     }
 
+    // Open-Meteo is requested with temperature_unit=fahrenheit; every value below is outdoor °F.
     private data class Hour(val hour: Int, val temp: Double, val rainPct: Int, val code: Int)
     private data class Weather(
         val temp: Double, val feels: Double, val code: Int, val wind: Double, val humidity: Int,
@@ -136,7 +137,8 @@ class ClockFace(ctx: Context, private val lat: Double, private val lon: Double, 
                 val url = "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
                     "&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,relative_humidity_2m" +
                     "&hourly=temperature_2m,precipitation_probability,weather_code" +
-                    "&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset&timezone=$tz&forecast_days=2"
+                    "&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset" +
+                    "&temperature_unit=fahrenheit&timezone=$tz&forecast_days=2"
                 val body = http.newCall(Request.Builder().url(url).build()).execute().use { it.body?.string() ?: "" }
                 weather = parse(JSONObject(body))
                 lastError = null
@@ -187,7 +189,7 @@ class ClockFace(ctx: Context, private val lat: Double, private val lon: Double, 
 
     override fun preview(): String {
         val w = weather ?: return "no weather yet"
-        return fmt("%.0f°  %s  ·  %.0f° / %.0f°", w.temp, describe(w.code), w.hi, w.lo)
+        return fmt("%.0f°F  %s  ·  %.0f°F / %.0f°F", w.temp, describe(w.code), w.hi, w.lo)
     }
 
     override fun bgLevel(page: Int): Int = 1
@@ -200,7 +202,7 @@ class ClockFace(ctx: Context, private val lat: Double, private val lon: Double, 
         if (ambient) {
             label(c, now.format(timeFmt), cx, cy + 4f * f, 96f * f, Draw.mutedColor, bold = true)
             label(c, now.format(dateFmt), cx, cy + 40f * f, 16f * f, Draw.gridColor)
-            if (w != null) label(c, fmt("%.0f°  %s", w.temp, describe(w.code)), cx, cy + 72f * f, 18f * f, Draw.gridColor)
+            if (w != null) label(c, fmt("%.0f°F  %s", w.temp, describe(w.code)), cx, cy + 72f * f, 18f * f, Draw.gridColor)
             nextEventLabel()?.let { label(c, it.take(40), cx, cy + 104f * f, 12f * f, Draw.gridColor) }
             return
         }
@@ -221,10 +223,10 @@ class ClockFace(ctx: Context, private val lat: Double, private val lon: Double, 
         }
         // current conditions
         drawWeatherIcon(c, cx - 96f * f, cy + 52f * f, 30f * f, w.code, night)
-        label(c, fmt("%.0f°", w.temp), cx - 20f * f, cy + 66f * f, 52f * f, Draw.textColor, bold = true)
+        label(c, fmt("%.0f°F", w.temp), cx - 20f * f, cy + 66f * f, 52f * f, Draw.textColor, bold = true)
         label(c, describe(w.code), cx + 72f * f, cy + 44f * f, 16f * f, Draw.textColor)
-        label(c, fmt("H %.0f°  L %.0f°", w.hi, w.lo), cx + 72f * f, cy + 66f * f, 14f * f, Draw.mutedColor)
-        label(c, fmt("feels %.0f°  ·  %.0f km/h  ·  %d%%", w.feels, w.wind, w.humidity), cx, cy + 100f * f, 13f * f, Draw.mutedColor)
+        label(c, fmt("H %.0f°F  L %.0f°F", w.hi, w.lo), cx + 72f * f, cy + 66f * f, 14f * f, Draw.mutedColor)
+        label(c, fmt("feels %.0f°F  ·  %.0f km/h  ·  %d%%", w.feels, w.wind, w.humidity), cx, cy + 100f * f, 13f * f, Draw.mutedColor)
         label(c, "☀ ${w.sunrise}   ☽ ${w.sunset}", cx, cy + 122f * f, 13f * f, Draw.mutedColor)
         if (cpuPct != null || gpuTemp != null) {
             label(c, fmt("CPU %s   ·   GPU %s %s", cpuPct?.let { fmt("%.0f%%", it) } ?: "--", gpuUtil?.let { fmt("%.0f%%", it) } ?: "--", gpuTemp?.let { "$it°C" } ?: ""),
@@ -282,8 +284,8 @@ class ClockFace(ctx: Context, private val lat: Double, private val lon: Double, 
         Draw.line.strokeWidth = 2.5f * f; Draw.line.color = color
         c.drawPath(path, Draw.line)
         // high / low of the next 12 h, tucked just inside the arc ends
-        label(c, fmt("%.0f°", tMax), cx - r * 0.46f, cy + r * 0.66f, 11f * f, color)
-        label(c, fmt("%.0f°", tMin), cx + r * 0.46f, cy + r * 0.66f, 11f * f, Draw.cpuColor)
+        label(c, fmt("%.0f°F", tMax), cx - r * 0.46f, cy + r * 0.66f, 11f * f, color)
+        label(c, fmt("%.0f°F", tMin), cx + r * 0.46f, cy + r * 0.66f, 11f * f, Draw.cpuColor)
     }
 
     override fun drawIcon(c: Canvas, x: Float, y: Float, size: Float, selected: Boolean) {

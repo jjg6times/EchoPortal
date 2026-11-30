@@ -21,18 +21,18 @@
   "calendar_days": 7,
   "calendar_refresh_min": 15,
 
-  "_alerts_comment": "Threshold banners. metric: cpu_pct, mem_pct, gpu_temp, gpu_util, gpu_power, disk_free_pct, disk_used_pct, net_down_mbps, net_up_mbps, proc_count. Service rules use host + port.",
+  "_alerts_comment": "Threshold banners. metric: cpu_pct, mem_pct, gpu_temp (°C), gpu_util, gpu_power, disk_free_pct, disk_used_pct, net_down_mbps, net_up_mbps, proc_count. Service rules use host + port.",
   "alerts": [
     { "name": "GPU hot", "metric": "gpu_temp", "above": 85, "for_s": 30, "cooldown_s": 600, "text": "GPU is {value}°C" },
     { "name": "Disk low", "metric": "disk_free_pct", "below": 10, "for_s": 60, "cooldown_s": 3600, "text": "Only {value}% free on a disk" }
   ],
 
-  "_briefing_comment": "Optional morning/evening briefings pushed to connected Spots and the dashboard. Disabled by default; times are local wall-clock HH:MM. briefing_speak renders Piper audio after the banner. Context comes from the calendar feed and, when configured, Home Assistant states.",
+  "_briefing_comment": "Optional morning/evening briefings pushed to connected Spots and the dashboard. Disabled by default; times are local wall-clock HH:MM. briefing_speak is a separate opt-in (default false) that renders Piper audio after the banner. Context comes from the calendar feed and, when configured, Home Assistant states.",
   "briefing_enabled": false,
   "briefing_morning_time": "07:00",
   "briefing_evening_time": "21:00",
   "briefing_face": "assistant",
-  "briefing_speak": true,
+  "briefing_speak": false,
   "briefing_chime": true,
   "briefing_ttl": 12000,
 
@@ -42,10 +42,10 @@
   "_media_comment": "File in media/ that the Video Clock face loops. The Spot stores its own copy (long-press -> Video clip...).",
   "media_clip": "fireplace.mp4",
 
-  "_faces_comment": "Optional server-side workers. Remove a face to stop its polling: clock, videoclock, pcmon, voice, assistant, comfy, timer, calendar, sky, markets, claude. An empty list runs everything.",
-  "faces": ["clock", "videoclock", "pcmon", "voice", "assistant", "comfy", "timer", "calendar", "sky"],
+  "_faces_comment": "Optional server-side workers. Remove a face to stop its polling: clock, videoclock, pcmon, voice, assistant, timer, calendar, sky, comfy, markets, claude. An empty list runs everything. ComfyUI is disabled by default.",
+  "faces": ["clock", "videoclock", "pcmon", "voice", "assistant", "timer", "calendar", "sky"],
 
-  "_assistant_comment": "Jarvis. hybrid uses Gemini first and falls back to a local Ollama-compatible /api/chat endpoint. The active local model is qwen3:14b; qwen2.5:7b-instruct stays available in the picker. assistant_speak writes WAVs to media/tts; assistant_stream_tts speaks each completed sentence while the rest streams. knowledge dirs are absolute paths; empty uses the agent's notes folder. apps/commands are fail-closed allowlists.",
+  "_assistant_comment": "Jarvis. hybrid uses Gemini first and falls back to a local Ollama-compatible /api/chat endpoint. The active local model is qwen3:14b; qwen2.5:7b-instruct stays available in the picker. assistant_speak writes WAVs to media/tts; assistant_stream_tts speaks each completed phrase or sentence while the rest streams. knowledge dirs are absolute paths; empty uses the agent's notes folder. apps/commands are fail-closed allowlists.",
   "assistant_backend": "hybrid",
   "assistant_model_choice": "hybrid",
   "assistant_gemini_model": "gemini-flash-lite-latest",
@@ -57,8 +57,8 @@
   "assistant_pause_marker": "[pause]",
   "_tts_comment": "Piper neural speech is bundled in piper/ and runs offline. tts_backend: auto uses Piper when installed, otherwise SAPI. tts_piper_model is a filename in piper/ (with its matching .onnx.json); length_scale under 1 is faster, over 1 slower. tts_style changes phrasing and the SAPI fallback voice; null tts_rate/tts_pitch/tts_volume use the style preset.",
   "tts_backend": "auto",
-  "tts_piper_model": "en_GB-alan-medium.onnx",
-  "tts_piper_length_scale": 0.95,
+  "tts_piper_model": "en_US-lessac-medium.onnx",
+  "tts_piper_length_scale": 0.92,
   "tts_style": "jarvis",
   "tts_voice": "",
   "tts_rate": null,
@@ -82,7 +82,7 @@
   "assistant_commands": [],
   "assistant_history_limit": 50,
   "assistant_metrics_limit": 200,
-  "_devices_comment": "Per-Spot preferences keyed by the UUID sent as ?device=<uuid> (or the dashboard's Device id). Example: {\"spot-uuid\": {\"name\": \"Kitchen Spot\", \"model_choice\": \"local:qwen3:14b\", \"tts_style\": \"natural\", \"tts_length_scale\": 0.95, \"tts_voice\": \"\", \"tts_rate\": 0, \"tts_pitch\": 0, \"tts_volume\": 100}}. Use local:qwen2.5:7b-instruct instead for a smaller device model. Supported keys: name, label, model_choice, tts_length_scale, tts_style, tts_voice, tts_rate, tts_pitch, tts_volume. A device's model_choice wins over the global assistant_model_choice; TTS fields override the global keys for that Spot. Leave {} until devices have been seen.",
+  "_devices_comment": "Per-Spot preferences keyed by the UUID sent as ?device=<uuid> (or the dashboard's Device id). Example: {\"spot-uuid\": {\"name\": \"Kitchen Spot\", \"model_choice\": \"local:qwen3:14b\", \"tts_style\": \"natural\", \"tts_length_scale\": 0.92, \"tts_voice\": \"\", \"tts_rate\": 0, \"tts_pitch\": 0, \"tts_volume\": 100}}. Use local:qwen2.5:7b-instruct instead for a smaller device model. Supported keys: name, label, model_choice, tts_length_scale, tts_style, tts_voice, tts_rate, tts_pitch, tts_volume. A device's model_choice wins over the global assistant_model_choice; TTS fields override the global keys for that Spot. Leave {} until devices have been seen.",
   "assistant_devices": {},
 
   "_routing_comment": "Per-request backend choice. 'auto' keeps assistant_backend/assistant_model_choice. Vision needs a multimodal model: qwen2.5vl:7b for offline Ollama (ollama pull qwen2.5vl:7b) or Gemini with a key. A blank assistant_vision_model resolves to qwen2.5vl:7b for older installs. assistant_vision_backend 'auto' uses local Ollama when no Gemini key is configured; set 'local' to force offline. assistant_route_vision 'auto' keeps the chosen backend. If Gemini fails on an image turn, the local vision model answers instead.",

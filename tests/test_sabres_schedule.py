@@ -77,6 +77,21 @@ def test_next_game_skips_past_games(tmp_path):
     assert result["games"][0]["date"] == "2026-11-25"
 
 
+def test_sabers_spelling_finds_the_same_game(tmp_path):
+    path = _path(tmp_path)
+    result = sabres_schedule.lookup("next Sabers game", path=path, now=dt.date(2026, 11, 24))
+    assert result["count"] == 1
+    assert result["games"][0]["date"] == "2026-11-25"
+
+
+def test_sabers_jersey_question_finds_the_same_game(tmp_path):
+    path = _path(tmp_path)
+    result = sabres_schedule.lookup(
+        "What jersey are the Sabers wearing on March 25?", path=path)
+    assert result["count"] == 1
+    assert result["games"][0]["jersey"] == "Black and Red Goathead"
+
+
 def test_specials_and_full_schedule(tmp_path):
     path = _path(tmp_path)
     opener = sabres_schedule.lookup("when is the season opener?", path=path)

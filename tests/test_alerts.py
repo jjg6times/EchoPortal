@@ -69,10 +69,10 @@ def test_an_unavailable_metric_is_skipped():
 
 
 def test_the_text_template_gets_the_value():
-    eng, fired = engine([{"name": "GPU hot", "metric": "gpu_temp", "above": 80, "text": "{name}: {value}C"}])
+    eng, fired = engine([{"name": "GPU hot", "metric": "gpu_temp", "above": 80, "text": "{name}: {value}°C"}])
     asyncio.run(eng.check(stats(gpu_temp=88.5), now=0))
     assert fired[0][0] == "EchoPortal alert"
-    assert fired[0][1] == "GPU hot: 88.5C"
+    assert fired[0][1] == "GPU hot: 88.5°C"
 
 
 def test_a_service_that_stays_down_fires_once(monkeypatch):

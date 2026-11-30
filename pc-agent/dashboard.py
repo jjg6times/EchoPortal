@@ -925,7 +925,7 @@ button:disabled { cursor: default; opacity: .45; }
       var option = el("option", "", pair[1]); option.value = pair[0]; style.appendChild(option);
     });
     host.appendChild(field("Voice style", style));
-    host.appendChild(numberField("Speech pace (0.5–2.0)", "device-scale", 0.95, 0.5, 2, 0.05));
+    host.appendChild(numberField("Speech pace (0.5–2.0)", "device-scale", 0.92, 0.5, 2, 0.05));
     var voiceInput = el("input"); voiceInput.type = "text"; voiceInput.id = "device-voice";
     host.appendChild(field("SAPI voice name", voiceInput));
     var row = el("div", "field-row");
@@ -953,7 +953,7 @@ button:disabled { cursor: default; opacity: .45; }
             model.value = prefs.model_choice || "";
           }).catch(function () {});
           style.value = prefs.tts_style || "jarvis";
-          $("device-scale").value = prefs.tts_length_scale === undefined ? 0.95 : prefs.tts_length_scale;
+          $("device-scale").value = prefs.tts_length_scale === undefined ? 0.92 : prefs.tts_length_scale;
           $("device-voice").value = prefs.tts_voice || "";
           $("device-rate").value = prefs.tts_rate === undefined ? 0 : prefs.tts_rate;
           $("device-pitch").value = prefs.tts_pitch === undefined ? 0 : prefs.tts_pitch;

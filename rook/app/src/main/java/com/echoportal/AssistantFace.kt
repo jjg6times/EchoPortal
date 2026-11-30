@@ -27,6 +27,8 @@ class AssistantFace(ctx: Context) : Face(ctx) {
     /** Set by the activity: id and label of this Spot, included in outgoing assistant ops. */
     var deviceId: String = ""
     var deviceName: String = ""
+    /** Set by the activity so the offline wake mic can be suspended while Jarvis speaks. */
+    var onSpeaking: ((Boolean) -> Unit)? = null
 
     private data class Step(val name: String, val done: Boolean)
 
@@ -42,7 +44,7 @@ class AssistantFace(ctx: Context) : Face(ctx) {
     private var audioSegments = emptyList<String>()  // full streamed answer, for replay
     private var streamedAudio = false                 // segment events already own playback
     private var player: MediaPlayer? = null
-    private val pendingClips = mutableListOf<String>()  // queued sentence clips
+    private val pendingClips = mutableListOf<String>()  // queued streamed speech clips
 
     override fun onHide() { resetAudio() }
 
@@ -200,10 +202,16 @@ class AssistantFace(ctx: Context) : Face(ctx) {
         player = null
     }
 
+    /** Tell the activity whether the speaker is in use, so Jarvis cannot hear its own replies. */
+    private fun notifySpeaking() {
+        onSpeaking?.invoke(player != null || pendingClips.isNotEmpty())
+    }
+
     /** Drop queued sentences and stop playback (new turn, cancel, hide, barge-in). */
     fun resetAudio() {
         pendingClips.clear()
         stopAudio()
+        notifySpeaking()
     }
 
     /** User started talking: flush speech and cancel the in-flight turn so no more clips arrive. */
@@ -235,13 +243,16 @@ class AssistantFace(ctx: Context) : Face(ctx) {
         } catch (e: Exception) {
             Log.w(TAG, "reply audio failed: ${e.message}")
             clipFinished()
+            return
         }
+        notifySpeaking()
     }
 
     /** Release the finished player and play the next queued sentence, if any. */
     private fun clipFinished() {
         stopAudio()
         if (pendingClips.isNotEmpty()) startClip(pendingClips.removeAt(0))
+        else notifySpeaking()
     }
 
     /** Play a single full-reply clip; replaces any queued sentences. */

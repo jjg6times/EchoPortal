@@ -49,6 +49,8 @@
     {"id": "desktop-03", "category": "desktop", "prompt": "Play the fireplace clip.", "expect_tool": "media_control", "expect_confirm": true, "keywords": []},
     {"id": "desktop-04", "category": "desktop", "prompt": "Pause the video that is playing.", "expect_tool": "media_control", "expect_confirm": true, "keywords": []},
     {"id": "desktop-05", "category": "desktop", "prompt": "Type the words meeting notes into the current window.", "expect_tool": "type_text", "expect_confirm": true, "keywords": []},
+    {"id": "desktop-06", "category": "desktop", "prompt": "Skip.", "expect_tool": "media_control", "expect_confirm": true, "keywords": []},
+    {"id": "desktop-07", "category": "desktop", "prompt": "Skip this song.", "expect_tool": "media_control", "expect_confirm": true, "keywords": []},
 
     {"id": "home-01", "category": "home", "prompt": "What is the state of the living room light?", "expect_tool": "ha_state", "expect_confirm": false, "keywords": []},
     {"id": "home-02", "category": "home", "prompt": "Turn on the living room light.", "expect_tool": "ha_call", "expect_confirm": true, "keywords": []},

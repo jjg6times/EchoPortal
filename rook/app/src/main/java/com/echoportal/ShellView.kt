@@ -181,10 +181,12 @@ class ShellView(context: Context, val faces: List<Face>, private val settings: S
             val eventDevice = data.optString("device")
             if (eventDevice.isNotEmpty() && settings.deviceId.isNotEmpty() && eventDevice != settings.deviceId) return
             val op = data.optString("op")
-            if (op == "prompt" || op == "thinking" || op == "tool" || op == "confirm" || op == "reply" || op == "error") {
+            if (op == "prompt" || op == "thinking" || op == "tool" || op == "confirm" || op == "reply" || op == "error" || op == "audio" || op == "speak") {
                 if (sleeping || ambient) {
                     if (op == "reply" || op == "confirm" || op == "error")
                         showBanner("Jarvis", data.optString("text", "assistant"), "assistant", 10000)
+                    // A proactive briefing or a late clip must not speak into a dark room.
+                    if (op == "reply" || op == "confirm" || op == "audio" || op == "speak") return
                 } else switchTo("assistant")
             }
         }
@@ -240,7 +242,16 @@ class ShellView(context: Context, val faces: List<Face>, private val settings: S
         }
     }
 
+    /** Drop any in-flight page animation before a face change so its end listener cannot retarget us. */
+    private fun cancelPageAnim() {
+        pageAnim?.removeAllUpdateListeners()
+        pageAnim?.removeAllListeners()
+        pageAnim?.cancel()
+        pageAnim = null
+    }
+
     private fun switchTo(i: Int) {
+        cancelPageAnim()
         if (i == faceIdx) return
         faces[faceIdx].onHide()
         faceIdx = i; page = 0; pageOffset = 0f
@@ -271,12 +282,6 @@ class ShellView(context: Context, val faces: List<Face>, private val settings: S
     fun inForcedAwakeWindow(): Boolean = isWeekdayNow() &&
             inDailyWindow(minuteNow(), settings.awakeWeekdayStart, settings.awakeWeekdayEnd)
 
-    /** Past the protected morning window, an offline PC means the Spot has no reason to stay up. */
-    private fun isPastMorningWindow(): Boolean {
-        val now = minuteNow()
-        return if (isWeekdayNow()) now >= settings.awakeWeekdayEnd else now >= settings.sleepWeekendEnd
-    }
-
     private fun clockTime(minute: Int): String {
         val h24 = (minute / 60) % 24
         val h12 = if (h24 % 12 == 0) 12 else h24 % 12
@@ -291,27 +296,29 @@ class ShellView(context: Context, val faces: List<Face>, private val settings: S
 
     fun sleepUntilText(): String = clockTime(sleepEndMinute())
 
-    fun sleepScheduleText(): String = fmt(
-        "off %s-%s weekdays, %s-%s weekends; on %s-%s weekdays",
-        clockTime(settings.sleepWeekdayStart), clockTime(settings.sleepWeekdayEnd),
-        clockTime(settings.sleepWeekendStart), clockTime(settings.sleepWeekendEnd),
-        clockTime(settings.awakeWeekdayStart), clockTime(settings.awakeWeekdayEnd))
+    fun sleepScheduleText(): String {
+        val weekdays = "${clockTime(settings.sleepWeekdayStart)}-${clockTime(settings.sleepWeekdayEnd)}"
+        val weekends = "${clockTime(settings.sleepWeekendStart)}-${clockTime(settings.sleepWeekendEnd)}"
+        val off = if (weekdays == weekends) "off $weekdays daily" else "off $weekdays weekdays, $weekends weekends"
+        val awake = if (settings.awakeWeekdayStart == settings.awakeWeekdayEnd) ""
+                    else "; on ${clockTime(settings.awakeWeekdayStart)}-${clockTime(settings.awakeWeekdayEnd)} weekdays"
+        return off + awake
+    }
 
     private fun tick() {
         val now = System.currentTimeMillis()
-        // "Always on" keeps the panel lit while the PC is connected. The weekday morning window
-        // forces it fully awake even if the PC is offline or the screen would idle-dim. Past that
-        // window, an offline PC sends it straight to sleep until something explicitly wakes it.
-        // An explicit "sleep now" still wins, as do touch wake and wake-up-light ramps.
-        val keepAwake = (settings.alwaysOn && pcOnline) || inForcedAwakeWindow()
-        val offlineAndLate = !pcOnline && isPastMorningWindow() &&
-                now > wakeUntil && !stayAwakeUntilMorning
-        val wantSleep = forcedSleep || offlineAndLate ||
-                (!keepAwake && inSleepWindow() && now > wakeUntil && !stayAwakeUntilMorning)
+        // The schedule is authoritative: 20:00-07:00 means asleep even while the PC is connected.
+        // "Always on" and the optional weekday morning override only suppress idle-dim outside the
+        // off window. A touch wake, an alarm ramp, or "stay awake" from the sheet temporarily beats
+        // the schedule; "Sleep now" always wins until the screen is touched.
+        val inWindow = inSleepWindow()
+        val temporaryWake = ramping || now <= wakeUntil || stayAwakeUntilMorning
+        val keepAwake = ((settings.alwaysOn && pcOnline) || inForcedAwakeWindow()) && !inWindow
+        val wantSleep = forcedSleep || (settings.sleepEnabled && inWindow && !temporaryWake)
         if (wantSleep && !sleeping) enterSleep()
         if (!wantSleep && sleeping) exitSleep()
         if (keepAwake && ambient) wake()
-        if (!inSleepWindow()) stayAwakeUntilMorning = false
+        if (!inWindow) stayAwakeUntilMorning = false
         if (sleeping) { banner = null; invalidate(); return }
         faces[faceIdx].onTick()
         if (ambient) {
@@ -530,7 +537,7 @@ class ShellView(context: Context, val faces: List<Face>, private val settings: S
         android.util.Log.d("EchoPortal.Pager", "snapPage: page=$page target=$target -> t=$t offset=$pageOffset")
         val w = width.toFloat()
         val end = when { t > page -> -w; t < page -> w; else -> 0f }
-        pageAnim?.cancel()
+        cancelPageAnim()
         pageAnim = ValueAnimator.ofFloat(pageOffset, end).apply {
             duration = (180 + 150 * abs(end - pageOffset) / w).toLong()
             interpolator = DecelerateInterpolator()

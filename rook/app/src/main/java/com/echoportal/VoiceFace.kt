@@ -60,6 +60,7 @@ class VoiceFace(ctx: Context) : Face(ctx) {
     private var targetWindow = ""
     private var message = ""
     private var level = 0f            // 0..1 smoothed mic level
+    private val soundGate = SoundGate()
     private var listenStart = 0L
     @Volatile private var lastSpeech = 0L
     @Volatile private var spoke = false
@@ -72,7 +73,6 @@ class VoiceFace(ctx: Context) : Face(ctx) {
     private val sampleRate = 16000
     private val silenceMs = 1200L
     private val maxMs = 30_000L
-    private val speechThreshold = 0.0025f   // the Spot mic array is ~30 dB quieter than a phone mic
 
     // ---- lifecycle ------------------------------------------------------------------------
     override fun onHide() {
@@ -149,7 +149,7 @@ class VoiceFace(ctx: Context) : Face(ctx) {
 
     private fun startListening() {
         if (recording) return
-        // Porcupine owns the mic while it listens; make it let go before AudioRecord opens it.
+        // The wake listener owns the mic; make it let go before AudioRecord opens it.
         onMicBusy(true)
         if (!hasMicPermission()) { onMicBusy(false); fail("mic permission missing"); return }
         val minBuf = AudioRecord.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
@@ -169,6 +169,7 @@ class VoiceFace(ctx: Context) : Face(ctx) {
         recording = true
         spoke = false
         level = 0f
+        soundGate.reset()
         message = ""
         listenStart = System.currentTimeMillis(); lastSpeech = listenStart
         state = State.LISTEN
@@ -176,6 +177,7 @@ class VoiceFace(ctx: Context) : Face(ctx) {
         recThread = Thread({
             val chunk = ByteArray(640)   // 20 ms
             var peak = 0f; var frames = 0
+            var musicLogged = false
             while (recording) {
                 val n = try {
                     r.read(chunk, 0, chunk.size)
@@ -185,16 +187,24 @@ class VoiceFace(ctx: Context) : Face(ctx) {
                     break
                 }
                 if (n <= 0) continue
-                // RMS for the meter + VAD
-                var acc = 0.0
-                for (i in 0 until n / 2) { val s = ((chunk[2 * i + 1].toInt() shl 8) or (chunk[2 * i].toInt() and 0xff)).toShort(); acc += s * s.toDouble() }
-                val rms = (sqrt(acc / (n / 2)) / 32768.0).toFloat()
+                // RMS for the meter plus a cheap music/TV bed detector. The VAD still runs on the
+                // recorder thread so silence detection does not depend on a posted UI update.
+                val samples = ShortArray(n / 2) { i ->
+                    ((chunk[2 * i + 1].toInt() shl 8) or (chunk[2 * i].toInt() and 0xff)).toShort()
+                }
+                val frame = soundGate.note(samples)
+                val rms = frame.rms
                 val now = System.currentTimeMillis()
                 if (rms > peak) peak = rms
-                if (++frames % 50 == 0) { Log.i(TAG, "listening: ${frames / 50}s peak rms=%.4f spoke=$spoke".format(peak)); peak = 0f }
-                // VAD decisions run on the recorder thread so silence detection cannot depend on
-                // when the main thread gets around to a posted UI update.
-                if (rms > speechThreshold) {
+                if (soundGate.musicBed && !musicLogged) {
+                    musicLogged = true
+                    Log.i(TAG, "background audio detected; raising VAD floor to %.4f".format(soundGate.backgroundRms))
+                }
+                if (++frames % 50 == 0) {
+                    Log.i(TAG, "listening: ${frames / 50}s peak rms=%.4f music=${soundGate.musicBed} spoke=$spoke".format(peak))
+                    peak = 0f
+                }
+                if (soundGate.speechLikely(frame)) {
                     if (!spoke) {
                         spoke = true
                         main.post { onVoiceDetected?.invoke() }
@@ -207,8 +217,14 @@ class VoiceFace(ctx: Context) : Face(ctx) {
                 }
                 sendBytes(if (n == chunk.size) chunk else chunk.copyOf(n))
                 val silentLongEnough = spoke && now - lastSpeech > silenceMs
-                if (silentLongEnough || now - listenStart > maxMs) {
-                    main.post { stopListening(send = true) }
+                // A wake/mic tap with only music playing should not be transcribed as a command.
+                val musicOnlyTooLong = soundGate.musicBed && !spoke && now - listenStart > MUSIC_ONLY_MS
+                if (silentLongEnough || musicOnlyTooLong || now - listenStart > maxMs) {
+                    if (musicOnlyTooLong) {
+                        main.post { stopListening(send = false); state = State.IDLE; invalidate() }
+                    } else {
+                        main.post { stopListening(send = true) }
+                    }
                     break
                 }
             }
@@ -384,5 +400,8 @@ class VoiceFace(ctx: Context) : Face(ctx) {
         else -> "tap to talk → focused window"
     }
 
-    companion object { private const val TAG = "EchoPortal.Voice" }
+    companion object {
+        private const val TAG = "EchoPortal.Voice"
+        private const val MUSIC_ONLY_MS = 6_000L
+    }
 }

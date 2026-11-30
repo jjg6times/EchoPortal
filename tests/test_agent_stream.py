@@ -4,7 +4,9 @@ import json
 from types import SimpleNamespace
 
 import agent
+import assistant
 import config
+import tts
 
 
 class FakeClient:
@@ -129,6 +131,94 @@ def test_stream_reset_discards_partial_clips_before_fallback(monkeypatch):
 
     asyncio.run(scenario())
     assert any(data.get("op") == "stream_reset" for _channel, data in sent)
+
+
+def test_cancel_discards_streamed_clips_and_notifies_clients(monkeypatch):
+    sent = []
+
+    async def fake_broadcast(channel, data):
+        sent.append((channel, data))
+
+    monkeypatch.setattr(agent, "_broadcast", fake_broadcast)
+    monkeypatch.setattr(agent.config, "VALUES", {**config.VALUES,
+        "assistant_speak": True, "assistant_stream_tts": True})
+    monkeypatch.setattr(agent.tts, "speak", lambda text, device="": "tts/partial.wav")
+    monkeypatch.setattr(agent, "ASSISTANT", SimpleNamespace(
+        cancel=lambda token: None, is_cancelled=lambda token: False))
+
+    async def scenario():
+        agent.STREAM_AUDIO.pop("spot-4", None)
+        await agent._assistant_emit({"op": "speak", "text": "Partial.", "token": "turn-4",
+                                     "device": "spot-4"})
+        assert agent.STREAM_AUDIO["spot-4"] == ["tts/partial.wav"]
+        await agent._assistant_cancel("turn-4", None, "spot-4")
+        assert "spot-4" not in agent.STREAM_AUDIO
+
+    asyncio.run(scenario())
+    assert any(data.get("op") == "stream_reset" for _channel, data in sent)
+
+
+def test_non_reply_results_never_inherit_stale_audio(monkeypatch):
+    async def fake_broadcast(_channel, _data):
+        return None
+
+    monkeypatch.setattr(agent, "_broadcast", fake_broadcast)
+    monkeypatch.setattr(agent.config, "VALUES", {**config.VALUES,
+        "assistant_speak": True, "assistant_stream_tts": True})
+    monkeypatch.setattr(agent.tts, "speak", lambda text, device="": "tts/partial.wav")
+
+    async def scenario():
+        agent.STREAM_AUDIO.pop("spot-5", None)
+        await agent._assistant_emit({"op": "speak", "text": "Partial.", "token": "old",
+                                     "device": "spot-5"})
+        result = await agent._finish_assistant({"op": "error", "text": "failed",
+                                                "token": "new", "device": "spot-5"})
+        assert "audio" not in result and "audio_segments" not in result
+        assert "spot-5" not in agent.STREAM_AUDIO
+
+    asyncio.run(scenario())
+
+
+def test_briefing_speech_requires_both_explicit_opt_ins(monkeypatch):
+    values = {**config.VALUES, "briefing_speak": True, "assistant_speak": False}
+    spoken, sent = [], []
+
+    async def fake_broadcast(channel, data):
+        sent.append((channel, data))
+
+    monkeypatch.setattr(agent.config, "VALUES", values)
+    monkeypatch.setattr(agent.tts, "speak", lambda text: spoken.append(text) or "tts/brief.wav")
+    monkeypatch.setattr(agent, "_broadcast", fake_broadcast)
+
+    async def scenario():
+        await agent._briefing_speak("Morning, sir.")
+        assert spoken == [] and sent == []
+
+        values["assistant_speak"], values["briefing_speak"] = True, False
+        await agent._briefing_speak("Morning, sir.")
+        assert spoken == [] and sent == []
+
+        values["briefing_speak"] = True
+        await agent._briefing_speak("Morning, sir.")
+        assert spoken == ["Morning, sir."]
+        assert sent[0][1]["audio"] == "tts/brief.wav"
+
+    asyncio.run(scenario())
+
+
+def test_confirm_audio_respects_assistant_speak_and_uses_requesting_device(monkeypatch):
+    values = {**config.VALUES, "assistant_speak": False}
+    calls = []
+    monkeypatch.setattr(config, "VALUES", values)
+    monkeypatch.setattr(tts, "speak",
+                        lambda text, device="": calls.append((text, device)) or "tts/confirm.wav")
+
+    assert assistant._confirm_audio("Run it?", "spot-1") is None
+    assert calls == []
+
+    values["assistant_speak"] = True
+    assert assistant._confirm_audio("Run it?", "spot-1") == "tts/confirm.wav"
+    assert calls == [("Run it?", "spot-1")]
 
 
 def test_empty_api_token_is_generated(monkeypatch, tmp_path):

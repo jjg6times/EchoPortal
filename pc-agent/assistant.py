@@ -52,6 +52,7 @@ MODEL_PRESETS = [
 
 SYSTEM_PROMPT = """You are Jarvis, a personal assistant running on the user's own Windows PC and shown on an Echo Spot with a 480x480 round screen.
 Be brief and concrete: one or two short sentences, no markdown, no bullet lists unless asked.
+Report PC hardware temperatures in °C and outdoor/weather temperatures in °F, always with the unit.
 Never emit voice/style labels, stage directions or raw JSON in the answer.
 Available tools are declared with each request; use only those. Call a tool whenever the request
 needs current, private or stored information, or any device action. Tools are your only source
@@ -61,8 +62,9 @@ tool required for the current turn; trust tool results over previous replies.
 Tool routing:
 - Calendar, agenda, appointments or what is on today/tomorrow: `calendar`; calendar writes: `calendar_add`.
 - Notes, documents, files, warranties or flight confirmations: `search_notes`.
-- Buffalo Sabres schedule, date, opponent, venue, TV or jersey: `sabres_schedule`. Include the
-  date/time, teams, venue, TV/status and jersey that the tool reports; do not drop those details.
+- Buffalo Sabres (also spelled "sabers"), schedule, date, opponent, venue, TV or jersey:
+  `sabres_schedule`. Always treat "sabers" as the Buffalo Sabres. Include the date/time, teams,
+  venue, TV/status and jersey that the tool reports; do not drop those details.
 - PC stats, CPU, GPU, VRAM or temperature: `pc_stats`.
 - Timers, tasks, windows, media, screenshots, memory, web and Home Assistant have their matching
   tools; use them rather than guessing.
@@ -83,11 +85,12 @@ it is confirmed.
 # Paired with the "jarvis" tts_style preset. It is a manner of speaking, not a character or an
 # impression of any real person; the brief answers above still apply.
 JARVIS_STYLE_PROMPT = """
-Manner: calm, capable and understated, with dry good humour. Measured and precise, never gushing;
-avoid exclamation marks. A brief "Certainly, sir" or "Of course" now and then is welcome, but do
-not force it into every reply. Do not claim to be a fictional character.
+Manner: bright, warm and genuinely glad to help, with friendly confidence and a light touch of
+humour when it fits. Lead with the useful part in the first short clause so speech can begin
+while the rest is still being written. Keep replies encouraging and lightly optimistic; a small
+smile in the wording is welcome, and an occasional exclamation is fine when it fits. Never sound
+flat, reluctant or mournful, and do not force cheer into bad news. Never claim to be a fictional character.
 """
-
 
 def _configured_now() -> dt.datetime:
     """Use the configured IANA zone when possible, otherwise the PC's local zone."""
@@ -378,7 +381,7 @@ TOOLS = [
     },
     {
         "name": "sabres_schedule",
-        "description": "Look up the locally stored Buffalo Sabres 2026-27 schedule: dates, times, venues, opponents, TV and jerseys.",
+        "description": "Look up the locally stored Buffalo Sabres (also spelled Sabers) 2026-27 schedule: dates, times, venues, opponents, TV and jerseys.",
         "parameters": {"query": "string"},
         "confirm": False,
     },
@@ -498,7 +501,9 @@ TOOLS = [
     },
     {
         "name": "media_control",
-        "description": "Control Windows media playback or volume. Needs confirmation.",
+        "description": "Control Windows media playback or volume. Needs confirmation. Use action "
+                       "'next' when the user says 'skip', 'skip this song' or 'next song' - that "
+                       "advances the current player (e.g. a YouTube Music Mix).",
         "parameters": {"action": "string"},
         "confirm": True,
     },
@@ -619,7 +624,6 @@ def calls_from_text(text: str, available: set[str]) -> tuple[list[dict], str]:
 
 
 # Tools safe to invoke with the question itself when the model ignores a read-only routing hint.
-# State-changing tools are never synthesised: they still require an explicit model tool call.
 READ_ONLY_AUTO_TOOLS = {
     "calendar", "ha_state", "pc_stats", "recall", "sabres_schedule", "search_notes",
     "task_list", "web_fetch", "web_search", "window_list",
@@ -629,12 +633,32 @@ READ_ONLY_AUTO_TOOLS = {
 # user explicitly asked to remember is safe to recover if the model skips the declared tool twice.
 DIRECT_FACT_TOOLS = {"remember"}
 
+# Media actions are state-changing, but only a confirmation card is synthesised - never an
+# execution. The user still has to approve the exact action with the on-screen token.
+CONFIRM_FALLBACK_TOOLS = {"media_control"}
+
 
 def synthetic_args(name: str, question: str) -> dict | None:
     """Build minimal arguments for a tool the model failed to call after a retry."""
     text = str(question or "").strip()
-    if name not in READ_ONLY_AUTO_TOOLS and name not in DIRECT_FACT_TOOLS:
+    if name not in READ_ONLY_AUTO_TOOLS and name not in DIRECT_FACT_TOOLS \
+            and name not in CONFIRM_FALLBACK_TOOLS:
         return None
+    if name == "media_control":
+        low = text.lower()
+        if re.search(r"\b(skip|next|advance)\b", low):
+            action = "next"
+        elif re.search(r"\b(previous|back)\b", low):
+            action = "previous"
+        elif re.search(r"\b(pause|stop)\b", low):
+            action = "pause"
+        elif "mute" in low:
+            action = "mute"
+        elif re.search(r"(volume|louder|quieter|softer)", low):
+            action = "volume_up" if "up" in low or "louder" in low else "volume_down"
+        else:
+            action = "play_pause"
+        return {"action": action}
     if name == "remember":
         match = re.match(r"^(?:please\s+)?remember\s+(?:that\s+)?(.+?)\s*[.]?\s*$",
                          text, re.IGNORECASE)
@@ -647,11 +671,13 @@ def synthetic_args(name: str, question: str) -> dict | None:
     return {"query": text} if text else None
 
 
-def _confirm_audio(text: str) -> str | None:
-    """Speak the approval prompt on the Spot if SAPI is available."""
+def _confirm_audio(text: str, device: str = "") -> str | None:
+    """Speak the approval prompt on the requesting Spot, honouring the global speak setting."""
+    if not config.get("assistant_speak", True):
+        return None
     try:
         from tts import speak  # noqa: PLC0415 - optional at runtime
-        return speak(text)
+        return speak(text, device)
     except Exception:  # noqa: BLE001
         return None
 
@@ -681,8 +707,9 @@ _TOOL_KEYWORDS = {
     "save_draft": ("draft", "write", "save", "note down"),
     "timer": ("timer", "countdown", "remind me in", "pause timer", "cancel timer"),
     "calendar": ("calendar", "agenda", "appointment", "today", "tomorrow", "schedule"),
-    "sabres_schedule": ("sabres", "buffalo sabres", "jersey", "uniform", "goathead", "remix",
-                        "sabres schedule", "hockey schedule"),
+    "sabres_schedule": ("sabres", "sabers", "buffalo sabres", "buffalo sabers", "jersey",
+                        "uniform", "goathead", "remix", "sabres schedule", "sabers schedule",
+                        "hockey schedule"),
     "pc_stats": ("pc", "cpu", "gpu", "vram", "memory usage", "uptime", "temperature"),
     "notify": ("notify", "notification", "alert me"),
     "type_text": ("type", "keyboard"),
@@ -702,7 +729,8 @@ _TOOL_KEYWORDS = {
     "window_list": ("windows", "open windows"),
     "window_focus": ("focus", "bring to front", "switch to"),
     "window_close": ("close", "quit the window"),
-    "media_control": ("play", "pause", "next track", "volume", "media"),
+    "media_control": ("play", "pause", "next track", "next song", "skip", "skip this song",
+                      "skip song", "change track", "volume", "media"),
     "undo": ("undo", "revert", "take that back"),
 }
 
@@ -767,7 +795,8 @@ def routing_hint(question: str, available: set[str]) -> str:
 
     if wants("search_notes", ("note", "notes", "document", "warranty", "flight confirmation")):
         return _must_call("search_notes")
-    if wants("sabres_schedule", ("sabres", "jersey", "goathead", "hometown remix")):
+    if wants("sabres_schedule", ("sabres", "sabers", "buffalo sabres", "buffalo sabers",
+                                 "jersey", "goathead", "hometown remix")):
         return _must_call("sabres_schedule")
 
     if wants("calendar_add", ("add an event", "put on my calendar", "calendar event")):
@@ -808,7 +837,8 @@ def routing_hint(question: str, available: set[str]) -> str:
         return _must_call("window_close")
     if wants("window_focus", ("focus", "bring to front", "switch to")):
         return _must_call("window_focus")
-    if wants("media_control", ("play", "pause", "next track", "volume", "media")):
+    if wants("media_control", ("play", "pause", "next track", "next song", "skip", "skip this song",
+                               "skip song", "change track", "volume", "media")):
         return _must_call("media_control")
     if wants("open_app", ("open ", "launch")):
         return _must_call("open_app")
@@ -832,6 +862,39 @@ def _tool_schemas(messages: list[dict], question: str = "", available: set[str] 
     return [_schema(name, specs[name]) for name in sorted(names) if name in specs]
 
 
+def _unwrap_args(name: str, args) -> dict:
+    """Strip model-added call envelopes (``tool`` / ``function`` / ``arguments``) from arguments."""
+    allowed = set(TOOL_BY_NAME.get(str(name), {}).get("parameters", {}))
+    for _ in range(4):
+        if not isinstance(args, dict):
+            return {}
+        args = dict(args)
+        replaced = False
+        for wrapper in ("function", "arguments", "args"):
+            if wrapper in allowed or wrapper not in args:
+                continue
+            inner = args[wrapper]
+            if isinstance(inner, str):
+                try:
+                    inner = json.loads(inner)
+                except json.JSONDecodeError:
+                    continue
+            if isinstance(inner, dict):
+                args = inner
+                replaced = True
+                break
+        if replaced:
+            continue
+        changed = False
+        for wrapper in ("name", "tool", "function", "arguments", "args"):
+            if wrapper in args and wrapper not in allowed:
+                args.pop(wrapper)
+                changed = True
+        if not changed:
+            break
+    return args
+
+
 def _validate_call(call: dict, callables: dict | None = None,
                    specs: dict | None = None) -> tuple[dict | None, str | None]:
     """Coerce and check model-supplied arguments against the tool's real callable signature."""
@@ -839,9 +902,10 @@ def _validate_call(call: dict, callables: dict | None = None,
     spec = (specs or TOOL_BY_NAME).get(name)
     if spec is None:
         return None, "unknown tool %s" % name
-    args = call.get("args") or {}
-    if not isinstance(args, dict):
+    raw_args = call.get("args") or {}
+    if not isinstance(raw_args, dict):
         return None, "%s arguments must be an object" % name
+    args = _unwrap_args(name, raw_args)
     fn = (callables or {}).get(name)
     allowed = set(spec["parameters"])
     cleaned = dict(args)
@@ -894,7 +958,9 @@ def _validate_call(call: dict, callables: dict | None = None,
 
 
 _SENTENCE_END = re.compile(r'[.!?…]["\'\)\]]?(?=\s|$)')
+_CLAUSE_END = re.compile(r'[,;:]["\'\)\]]?(?=\s|$)')
 _SENTENCE_ABBREV = re.compile(r'\b(?:Mr|Mrs|Ms|Dr|St|Prof|vs|etc|e\.g|i\.e)\.$', re.I)
+_MIN_SPOKEN_CHUNK = 24
 
 
 def complete_sentences(text: str, start: int = 0) -> tuple[list[str], int]:
@@ -908,6 +974,28 @@ def complete_sentences(text: str, start: int = 0) -> tuple[list[str], int]:
             continue
         found.append(piece)
         position = match.end()
+    return found, position
+
+
+def complete_chunks(text: str, start: int = 0) -> tuple[list[str], int]:
+    """Return speakable phrases and the new scan offset, without breaking abbreviations.
+
+    A completed sentence is always speakable. Once a phrase is long enough to make sense on
+    its own, a comma, semicolon or colon is also safe: that lets speech start while the model
+    is still writing the rest. Short fragments stay buffered until a later boundary.
+    """
+    value = str(text or "")
+    position = max(0, int(start))
+    found: list[str] = []
+    matches = ([(m.start(), m.end(), True) for m in _SENTENCE_END.finditer(value, position)] +
+               [(m.start(), m.end(), False) for m in _CLAUSE_END.finditer(value, position)])
+    for _start, end, is_sentence in sorted(matches):
+        piece = value[position:end].strip()
+        minimum = 8 if is_sentence else _MIN_SPOKEN_CHUNK
+        if len(piece) < minimum or _SENTENCE_ABBREV.search(piece.rstrip(',;:')):
+            continue
+        found.append(piece)
+        position = end
     return found, position
 
 
@@ -1495,7 +1583,7 @@ class AssistantEngine:
         chunks: list[str] = []
         raw_calls: list[dict] = []
         last = 0.0
-        sentence_offset = 0
+        speech_offset = 0
         pauses_seen = 0
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             for raw in resp:
@@ -1512,23 +1600,24 @@ class AssistantEngine:
                 piece = str(msg.get("content") or "")
                 if piece:
                     chunks.append(piece)
+                    full_so_far = "".join(chunks)
+                    visible, pauses = pause_markers(full_so_far)
                     now = time.time()
                     if emit and now - last >= STREAM_INTERVAL:
                         last = now
-                        self._emit_sync(emit, "stream", text="".join(chunks)[:MAX_ANSWER_CHARS],
+                        self._emit_sync(emit, "stream", text=visible[:MAX_ANSWER_CHARS],
                                         token=token, device=device)
                     if emit:
-                        sentences, sentence_offset = complete_sentences("".join(chunks), sentence_offset)
-                        for sentence in sentences:
-                            self._emit_sync(emit, "speak", text=sentence[:MAX_ANSWER_CHARS],
+                        phrases, speech_offset = complete_chunks(full_so_far, speech_offset)
+                        for phrase in phrases:
+                            self._emit_sync(emit, "speak", text=phrase[:MAX_ANSWER_CHARS],
                                             token=token, device=device)
-                        _visible, pauses = pause_markers("".join(chunks))
                         if pauses > pauses_seen:
                             pauses_seen = pauses
                             self._emit_sync(emit, "pause", text=str(pauses), token=token, device=device)
                 raw_calls.extend(msg.get("tool_calls") or [])
         full = "".join(chunks)
-        trailing = full[sentence_offset:].strip()
+        trailing = full[speech_offset:].strip()
         if emit and trailing:
             # A short answer without terminal punctuation would otherwise never be spoken
             # in streaming mode: there is no completed sentence to trigger a clip.
@@ -1543,7 +1632,7 @@ class AssistantEngine:
         payloads: list[dict] = []
         chunks: list[str] = []
         last = 0.0
-        sentence_offset = 0
+        speech_offset = 0
         pauses_seen = 0
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             for raw in resp:
@@ -1561,22 +1650,23 @@ class AssistantEngine:
                 piece = "".join(str(p.get("text", "")) for p in parts if isinstance(p, dict) and "text" in p)
                 if piece:
                     chunks.append(piece)
+                    full_so_far = "".join(chunks)
+                    visible, pauses = pause_markers(full_so_far)
                     now = time.time()
                     if emit and now - last >= STREAM_INTERVAL:
                         last = now
-                        self._emit_sync(emit, "stream", text="".join(chunks)[:MAX_ANSWER_CHARS],
+                        self._emit_sync(emit, "stream", text=visible[:MAX_ANSWER_CHARS],
                                         token=token, device=device)
                     if emit:
-                        sentences, sentence_offset = complete_sentences("".join(chunks), sentence_offset)
-                        for sentence in sentences:
-                            self._emit_sync(emit, "speak", text=sentence[:MAX_ANSWER_CHARS],
+                        phrases, speech_offset = complete_chunks(full_so_far, speech_offset)
+                        for phrase in phrases:
+                            self._emit_sync(emit, "speak", text=phrase[:MAX_ANSWER_CHARS],
                                             token=token, device=device)
-                        _visible, pauses = pause_markers("".join(chunks))
                         if pauses > pauses_seen:
                             pauses_seen = pauses
                             self._emit_sync(emit, "pause", text=str(pauses), token=token, device=device)
         full = "".join(chunks)
-        trailing = full[sentence_offset:].strip()
+        trailing = full[speech_offset:].strip()
         if emit and trailing:
             self._emit_sync(emit, "speak", text=trailing[:MAX_ANSWER_CHARS],
                             token=token, device=device)
@@ -1618,9 +1708,11 @@ class AssistantEngine:
                     args = json.loads(args)
                 except json.JSONDecodeError:
                     args = {}
-            if not isinstance(args, dict):
-                args = {}
-            calls.append({"name": fn.get("name"), "args": dict(args)})
+            name = fn.get("name")
+            # Qwen sometimes wraps the real arguments in a call envelope. Normalise here so the
+            # tool loop sees {"action": "next"} instead of {"function": {...}}.
+            args = _unwrap_args(name, args)
+            calls.append({"name": name, "args": dict(args)})
         return calls
 
     @staticmethod
@@ -1995,7 +2087,7 @@ class AssistantEngine:
                 out = {"op": "confirm", "token": token, "tool": name, "text": prompt,
                        "device": device, "expires_s": _confirm_timeout(),
                        "dry_run": self.dry_run}
-                audio = await asyncio.to_thread(_confirm_audio, prompt)
+                audio = await asyncio.to_thread(_confirm_audio, prompt, device)
                 if audio:
                     out["audio"] = audio
                 return out
@@ -2082,7 +2174,8 @@ class AssistantEngine:
                                         question, device, retries + 1)
 
             if (not valid and retries >= 1
-                    and (needed in READ_ONLY_AUTO_TOOLS or needed in DIRECT_FACT_TOOLS)
+                    and (needed in READ_ONLY_AUTO_TOOLS or needed in DIRECT_FACT_TOOLS
+                         or needed in CONFIRM_FALLBACK_TOOLS)
                     and not any(m.get("role") == "tool" and m.get("name") == needed
                                 for m in messages[-6:])):
                 args = synthetic_args(needed, question)

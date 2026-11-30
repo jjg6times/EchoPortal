@@ -2,6 +2,13 @@
 import weatherart
 
 
+def test_open_meteo_is_requested_in_fahrenheit():
+    params = weatherart.forecast_params()
+    assert params["temperature_unit"] == "fahrenheit"
+    assert "temperature_2m_max" in params["daily"]
+    assert "weather_code" in params["current"]
+
+
 def test_condition_groups_cover_the_open_meteo_codes():
     assert weatherart.condition_group(0) == "clear"
     assert weatherart.condition_group(1) == "mostly_clear"

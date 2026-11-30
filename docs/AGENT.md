@@ -37,7 +37,7 @@ port, not a packaging flag.
 | `alerts` | Metric/service rules that publish `notify` banners. Empty means no alerts. |
 | `wake_ramp_minutes` | Default length of the wake-up light when a wake alarm fires (default 20). |
 | `media_clip` | File in `media/` that the Video Clock face loops (default `fireplace.mp4`). |
-| `faces` | Server-side workers to run: `clock`, `videoclock`, `pcmon`, `voice`, `comfy`, `timer`, `calendar`, `sky`. Remove one to stop its polling; `markets` and `claude` are opt-in. An empty list runs everything. |
+| `faces` | Server-side workers to run: `clock`, `videoclock`, `pcmon`, `voice`, `timer`, `calendar`, `sky`. Remove one to stop its polling; `comfy`, `markets` and `claude` are opt-in. ComfyUI is disabled in this build. An empty list runs everything. |
 | `api_token` | Optional shared token for the WebSocket hub, the HTTP API and `/media/`. Empty means the LAN is trusted. |
 
 Ticker symbols live in `pc-agent/tickers.json`, edited from the tray while it runs.
@@ -50,10 +50,10 @@ connects, so a face is never blank while it waits for the next tick.
 
 | Channel | Rate | Carries |
 | --- | --- | --- |
-| `stats` | 1 s | CPU, memory, disks, network, GPU utilisation, VRAM, temperature, power, top processes |
+| `stats` | 1 s | CPU, memory, disks, network, GPU utilisation, VRAM, temperature (°C), power, top processes |
 | `comfy` | on change | Queue state, current node, step progress, elapsed and ETA, the latest image or clip |
 | `ticker` | streaming | Crypto from Coinbase's WebSocket, stocks polled from Yahoo, FX conversion |
-| `weatherart` | 10 min | The forecast and the matching picture from the pre-rendered library |
+| `weatherart` | 10 min | The forecast (outdoor temperatures in °F) and the matching picture from the pre-rendered library |
 | `claude` | 2 s | What Claude Code is doing, from its hooks |
 | `timer` | on change | Timer/alarm snapshots, plus `{"op":"wake","minutes":N}` when a wake alarm fires |
 | `calendar` | on change | The next `calendar_days` of events, refreshed from the ICS feeds |
@@ -94,6 +94,7 @@ WebSocket hub on 8765; a wrong one is closed with code 1008.
 reading stays above `above` or below `below` for `for_s` seconds (for example CPU above 90% for a
 minute); a service rule (`host` + `port`) fires when its TCP port stops answering. `name` and a
 `text` template (with `{name}` and `{value}`) shape the banner, and `cooldown_s` limits repeats.
+GPU-temperature rules use °C, so include `°C` in a custom `text`.
 No rules means no banners.
 
 ## Discovery
@@ -110,9 +111,10 @@ than failing.
   fallback for source installs: it needs `requirements-voice.txt` and, for useful speed, an NVIDIA
   GPU, and downloads its model on first use. The packaged installer does **not** include Whisper,
   so voice needs a Gemini key there. Without either, every other face still works.
-- **ComfyUI** powers the ComfyUI and Sky faces. Install the `rook_broadcast` node from
-  `pc-agent/comfy_ext/rook_broadcast/` if you want progress for jobs you started from ComfyUI's own web UI,
-  which otherwise only reports to the client that submitted them.
+- **ComfyUI** is disabled in this build: its face is not registered and its worker is absent from
+  `faces`. Sky uses the bundled image library. To opt back in, add `comfy` to `faces` and re-enable
+  `ComfyFace` in `MainActivity.kt`; the optional `rook_broadcast` node lives in
+  `pc-agent/comfy_ext/rook_broadcast/`.
 - **Claude Code hooks** are opt-in. Merge `pc-agent/claude_hooks.json` into your Claude Code
   settings, or run `python scripts/install_claude_hooks.py`. Each hook fires one UDP datagram at
   localhost and never blocks Claude Code.
